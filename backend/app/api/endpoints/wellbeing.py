@@ -110,13 +110,23 @@ async def get_weekly_insights(
 
     # Constructive non-diagnostic summary
     if not entries:
-        summary_text = "Not enough conversation signals recorded yet this week. As you chat with Serenity, your longitudinal wellbeing trends will appear here."
+        summary_text = "Not enough voice check-in signals recorded yet this week. As you talk with Serenity, your wellbeing trends will appear here."
     else:
         most_common = Counter(all_emotions).most_common(1)[0][0] if all_emotions else "neutral"
+        emotion_phrases = {
+            "angry": "anger or frustration",
+            "fearful": "fear or anxiety",
+            "sad": "sadness",
+            "stressed": "stress",
+            "happy": "happiness",
+            "calm": "calm",
+            "neutral": "neutrality",
+        }
+        phrase = emotion_phrases.get(most_common, most_common)
         if most_common in ["stressed", "angry", "fearful", "sad"]:
-            summary_text = f"Your recent conversations have reflected higher feelings of {most_common}. Consider trying a gentle grounding activity or taking short pauses today."
+            summary_text = f"Your recent voice check-ins carried more {phrase} than other tones. Consider a gentle grounding activity or a short pause today."
         else:
-            summary_text = f"Your recent check-ins show a predominately {most_common} and steady baseline. Keep up your positive momentum!"
+            summary_text = f"Your recent voice check-ins have a mostly {phrase} tone. Keep noting what helps you feel steady."
 
     return WellbeingSummaryResponse(
         total_conversations=len(entries),

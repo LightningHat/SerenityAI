@@ -7,10 +7,18 @@ from backend.app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
-EXTRACTION_SYSTEM_PROMPT = """You are a semantic memory and event extraction engine for an AI companion.
-Analyze the user's message and determine if it contains:
-1. Long-Term Facts/Preferences/Goals/Milestones/Important People about the user (e.g. "I love reading sci-fi", "My sister Sarah is visiting", "I am preparing for an interview").
+EXTRACTION_SYSTEM_PROMPT = """You are a semantic memory and event extraction engine for an AI wellbeing companion.
+Analyze the user's message and extract:
+1. Long-Term Memories about the user: facts, preferences, goals, milestones, important people, and meaningful feelings or plans (e.g. "I love reading sci-fi", "My sister Sarah is visiting", "I am preparing for an interview").
 2. Future Events or Deadlines with dates/times (e.g. "I have my placement interview Friday at 11 AM", "Doctor appointment tomorrow at 3pm").
+
+Rules:
+- ALWAYS return at least one memory whenever the message reveals a personal fact, plan, goal, preference, feeling, milestone, or person — even if it also mentions a future event.
+- A message describing an upcoming event should usually produce BOTH an event and a memory about the user's situation and feelings.
+- Each memory content must be a clear third-person statement starting with "User", under 30 words.
+- memory.type must be one of: fact, preference, goal, person, milestone.
+- importance must be between 0.1 and 1.0.
+- Only return empty lists when the message contains no personal information at all (e.g. "hello").
 
 You MUST return ONLY a JSON object with this exact structure:
 {
@@ -19,6 +27,25 @@ You MUST return ONLY a JSON object with this exact structure:
       "type": "fact",
       "content": "Description of the memory",
       "importance": 0.8
+    }
+  ],
+  "events": [
+    {
+      "title": "Placement interview",
+      "approximate_date_str": "Friday at 11:00 AM",
+      "relative_hours_from_now": 48
+    }
+  ]
+}
+
+Example input: "I have my placement interview on Friday at 11 AM. I am feeling really nervous."
+Example output:
+{
+  "memories": [
+    {
+      "type": "goal",
+      "content": "User has a placement interview on Friday at 11 AM and feels nervous about it.",
+      "importance": 0.9
     }
   ],
   "events": [

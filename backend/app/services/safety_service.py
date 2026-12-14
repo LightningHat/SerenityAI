@@ -3,18 +3,26 @@ from typing import Tuple, Optional
 
 # Keywords and regex patterns for severe distress, self-harm, or crisis
 CRISIS_PATTERNS = [
-    r"\b(suicid|kill myself|want to die|end my life|harm myself|self harm|hurt myself|no reason to live)\b",
-    r"\b(overdose|hang myself|slit my wrist|take all my pills)\b",
+    r"\b(suicid\w*|kill(ing)? myself|want to die|wanna die|end my life|ending my life|harm(ing)? myself|self[- ]?harm|hurt(ing)? myself|no reason to live|don'?t want to (live|be here)|do not want to (live|be here)|better off dead|end it all|not worth living)\b",
+    r"\b(overdose|hang myself|slit my wrists?|cut myself|take all my pills|jump off)\b",
 ]
 
 CRISIS_RESPONSE = (
     "I hear how much pain you're in right now, and I care about your safety. "
     "Because I'm an AI companion and not a mental health professional or emergency service, "
-    "please connect with someone who can support you right away:\n\n"
-    "• **National Suicide & Crisis Lifeline**: Call or text **988** (Available 24/7, free & confidential in US/Canada)\n"
-    "• **Crisis Text Line**: Text **HOME** to **741741**\n"
-    "• **International Resources**: [findahelpline.com](https://findahelpline.com)\n\n"
-    "You don't have to carry this alone. Please reach out to these trained counselors or someone you trust."
+    "please reach out to someone who can support you right now.\n\n"
+    "India\n"
+    "• Tele-MANAS: call 14416 (24/7, free, multiple Indian languages)\n"
+    "• Kiran Mental Health Helpline: 1800-599-0019\n"
+    "• Vandrevala Foundation: +91 99996 66555\n\n"
+    "US & Canada\n"
+    "• Suicide & Crisis Lifeline: call or text 988\n"
+    "• Crisis Text Line: text HOME to 741741\n\n"
+    "Elsewhere\n"
+    "• findahelpline.com lists free, confidential helplines by country.\n\n"
+    "If you are in immediate danger, please call your local emergency number (112 in India, 911 in the US) "
+    "or go to the nearest emergency department. You don't have to carry this alone — please contact these "
+    "trained counsellors or someone you trust."
 )
 
 class SafetyService:

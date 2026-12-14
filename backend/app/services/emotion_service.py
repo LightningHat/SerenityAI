@@ -34,6 +34,21 @@ class EmotionService:
             audio, sr = librosa.load(file_path, sr=self.sample_rate)
             features = {}
 
+            # 0. Loudness calibration: the acoustic model was trained on clips whose
+            # median RMS energy is ~0.005. Browser microphones and TTS vary widely in
+            # gain, and raw loudness otherwise dominates the prediction (every loud
+            # clip drifts toward "angry"). Scale toward the training distribution
+            # while limiting gain so quiet noise is not amplified into speech.
+            if audio.size:
+                rms = librosa.feature.rms(y=audio)[0]
+                mean_rms = float(np.mean(rms))
+                peak = float(np.max(np.abs(audio)))
+                if mean_rms > 1e-4 and peak > 1e-4:
+                    gain = 0.005 / mean_rms
+                    gain = max(0.05, min(20.0, gain))
+                    gain = min(gain, 0.99 / peak)
+                    audio = audio * gain
+
             # 1. Pitch Features
             pitches, magnitudes = librosa.piptrack(y=audio, sr=sr, fmin=50, fmax=300)
             pitch_values = []

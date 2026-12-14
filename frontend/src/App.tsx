@@ -1,80 +1,52 @@
-import React, { useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { useEffect, useState } from 'react';
+import { Leaf } from 'lucide-react';
 import { AuthProvider, useAuth } from './context/AuthContext';
-import { Navbar } from './components/Navbar';
+import { Layout } from './components/Layout';
 import { AuthPage } from './pages/AuthPage';
-import { LandingPage } from './pages/LandingPage';
-import { CompanionPage } from './pages/CompanionPage';
-import { MemoryPage } from './pages/MemoryPage';
+import { ChatPage } from './pages/ChatPage';
 import { InsightsPage } from './pages/InsightsPage';
+import { MemoryPage } from './pages/MemoryPage';
 import { SettingsPage } from './pages/SettingsPage';
+import type { View } from './types';
 
-const pageVariants = {
-  initial: { opacity: 0, y: 12 },
-  animate: { opacity: 1, y: 0, transition: { duration: 0.3, ease: [0.16, 1, 0.3, 1] as [number, number, number, number] } },
-  exit: { opacity: 0, y: -8, transition: { duration: 0.2 } }
-};
+function AppContent() {
+  const { user, loading, logout } = useAuth();
+  const [view, setView] = useState<View>('chat');
 
-const MainApp: React.FC = () => {
-  const { user, loading } = useAuth();
-  const [activeTab, setActiveTab] = useState<'companion' | 'memory' | 'insights' | 'settings'>('companion');
-  const [showLanding, setShowLanding] = useState(true);
+  // Always open a fresh session on Chat, including after signing out and back in.
+  useEffect(() => {
+    setView('chat');
+  }, [user?.id]);
 
   if (loading) {
     return (
-      <div className="loading-screen">
-        <div className="loading-orb">
-          <img src="/logo.png" alt="SerenityAI" style={{ width: 32, height: 32, objectFit: 'contain' }} />
-        </div>
-        <p className="loading-text">Loading Serenity...</p>
+      <div className="boot-screen">
+        <span className="wordmark-mark">
+          <Leaf size={18} strokeWidth={1.8} />
+        </span>
+        <span className="boot-text">Serenity</span>
       </div>
     );
   }
 
   if (!user) {
-    if (showLanding) {
-      return <LandingPage onGetStarted={() => setShowLanding(false)} />;
-    }
-    return <AuthPage onBackToLanding={() => setShowLanding(true)} />;
+    return <AuthPage />;
   }
 
-  const renderPage = () => {
-    switch (activeTab) {
-      case 'companion': return <CompanionPage />;
-      case 'memory': return <MemoryPage />;
-      case 'insights': return <InsightsPage />;
-      case 'settings': return <SettingsPage />;
-    }
-  };
-
   return (
-    <div className="app-shell">
-      <Navbar activeTab={activeTab} setActiveTab={setActiveTab} />
-
-      <main style={{ flex: 1 }}>
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={activeTab}
-            variants={pageVariants}
-            initial="initial"
-            animate="animate"
-            exit="exit"
-          >
-            {renderPage()}
-          </motion.div>
-        </AnimatePresence>
-      </main>
-    </div>
-  );
-};
-
-export function App() {
-  return (
-    <AuthProvider>
-      <MainApp />
-    </AuthProvider>
+    <Layout user={user} active={view} onNavigate={setView} onLogout={logout}>
+      {view === 'chat' && <ChatPage />}
+      {view === 'insights' && <InsightsPage />}
+      {view === 'memory' && <MemoryPage />}
+      {view === 'settings' && <SettingsPage />}
+    </Layout>
   );
 }
 
-export default App;
-
+export default function App() {
+  return (
+    <AuthProvider>
+      <AppContent />
+    </AuthProvider>
+  );
+}

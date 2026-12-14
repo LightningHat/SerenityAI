@@ -36,23 +36,46 @@ async def bg_extract_memories_and_events(user_id: str, message_id: str, text: st
     """Background task to extract facts and scheduled events without delaying user response."""
     try:
         extracted = await asyncio.to_thread(memory_service.extract_memories_and_events, text)
-        memories = extracted.get("memories", [])
-        events = extracted.get("events", [])
+        memories = [
+            m for m in extracted.get("memories", [])
+            if isinstance(m, dict) and str(m.get("content", "")).strip()
+        ]
+        events = [e for e in extracted.get("events", []) if isinstance(e, dict)]
         if not memories and not events:
             return
 
+        # If the model captured a meaningful event but skipped the memory list,
+        # keep a lightweight note of what the user shared so Memory stays useful.
+        if not memories and events:
+            cleaned = " ".join(text.split())[:200]
+            memories = [{
+                "type": "fact",
+                "content": f"User mentioned: {cleaned}",
+                "importance": 0.6,
+            }]
+
+        allowed_types = {"fact", "preference", "goal", "person", "milestone"}
+
         async with AsyncSessionLocal() as bg_db:
-            for mem_item in memories:
+            for mem_item in memories[:5]:
+                mem_type = str(mem_item.get("type", "fact")).lower()
+                if mem_type not in allowed_types:
+                    mem_type = "fact"
+                try:
+                    importance = float(mem_item.get("importance", 0.7))
+                except (TypeError, ValueError):
+                    importance = 0.7
+                importance = max(0.1, min(1.0, importance))
                 new_mem = Memory(
                     user_id=user_id,
-                    type=mem_item.get("type", "fact"),
-                    content=mem_item.get("content", ""),
-                    importance=float(mem_item.get("importance", 1.0)),
+                    type=mem_type,
+                    content=str(mem_item.get("content", "")).strip()[:500],
+                    importance=importance,
                     source_message_id=message_id
                 )
                 bg_db.add(new_mem)
 
-            for ev_item in events:
+            for ev_item in events[:5]:
                 hours_offset = ev_item.get("relative_hours_from_now", 24)
                 event_time = datetime.now(timezone.utc) + timedelta(hours=hours_offset)
                 new_event = Event(

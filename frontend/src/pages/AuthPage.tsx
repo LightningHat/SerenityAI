@@ -1,247 +1,204 @@
-import React, { useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { useState, type FormEvent } from 'react';
+import { Leaf } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { Shield, Bell, ArrowLeft } from 'lucide-react';
 
-interface AuthPageProps {
-  onBackToLanding?: () => void;
+type Mode = 'login' | 'register';
+
+function guessTimezone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  } catch {
+    return 'UTC';
+  }
 }
 
-export const AuthPage: React.FC<AuthPageProps> = ({ onBackToLanding }) => {
+export function AuthPage() {
   const { login, register } = useAuth();
-  const [isLogin, setIsLogin] = useState(true);
-  const [step, setStep] = useState<'auth' | 'onboarding'>('auth');
-
+  const [mode, setMode] = useState<Mode>('login');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [timezone, setTimezone] = useState(Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC');
-  const [notificationsEnabled] = useState(true);
-  const [quietStart, setQuietStart] = useState('22:00');
-  const [quietEnd, setQuietEnd] = useState('07:00');
   const [voiceConsent, setVoiceConsent] = useState(true);
-  const [preferredMode] = useState('hybrid');
-  const [error, setError] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [understood, setUnderstood] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError('');
-    setLoading(true);
+  const switchMode = (next: Mode) => {
+    setMode(next);
+    setError(null);
+  };
 
-    try {
-      if (isLogin) {
-        await login({ email, password });
-      } else {
-        if (step === 'auth') {
-          setStep('onboarding');
-          setLoading(false);
-          return;
-        } else {
-          await register({
-            name, email, password, timezone,
-            notifications_enabled: notificationsEnabled,
-            quiet_start: quietStart,
-            quiet_end: quietEnd,
-            voice_analysis_enabled: voiceConsent,
-            preferred_mode: preferredMode,
-          });
-        }
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    setError(null);
+
+    if (mode === 'register') {
+      if (name.trim().length < 2) {
+        setError('Please enter your name.');
+        return;
       }
-    } catch (err: any) {
-      setError(err.message || 'Authentication error');
+      if (password.length < 8) {
+        setError('Password must be at least 8 characters.');
+        return;
+      }
+      if (!understood) {
+        setError('Please confirm you understand what Serenity is and is not.');
+        return;
+      }
+    }
+
+    setSubmitting(true);
+    try {
+      if (mode === 'login') {
+        await login(email.trim(), password);
+      } else {
+        await register({
+          name: name.trim(),
+          email: email.trim(),
+          password,
+          timezone: guessTimezone(),
+          notifications_enabled: true,
+          quiet_start: '22:00',
+          quiet_end: '07:00',
+          voice_analysis_enabled: voiceConsent,
+          preferred_mode: 'hybrid',
+        });
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Something went wrong. Please try again.');
     } finally {
-      setLoading(false);
+      setSubmitting(false);
     }
   };
 
   return (
-    <div className="auth-wrapper">
-      <motion.div
-        className="card card-p-lg auth-card"
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
-      >
-        {/* Back to landing */}
-        {onBackToLanding && (
-          <button onClick={onBackToLanding} className="auth-back-btn">
-            <ArrowLeft size={16} />
-            Back
-          </button>
-        )}
-
-        {/* Header */}
-        <div className="auth-header">
-          <motion.img
-            src="/logo.png"
-            alt="SerenityAI"
-            className="auth-logo-img"
-            initial={{ scale: 0.8, opacity: 0 }}
-            animate={{ scale: 1, opacity: 1 }}
-            transition={{ delay: 0.2, type: 'spring', stiffness: 200 }}
-          />
-          <h1 className="auth-title">SerenityAI</h1>
-          <p className="auth-subtitle">Your Emotion-Aware AI Companion</p>
+    <div className="auth-page">
+      <div className="auth-card">
+        <div className="auth-brand">
+          <span className="wordmark-mark">
+            <Leaf size={18} strokeWidth={1.8} />
+          </span>
+          <span className="auth-brand-name">Serenity</span>
         </div>
 
-        {error && <div className="auth-error">{error}</div>}
+        <h1 className="auth-title">
+          {mode === 'login' ? 'Welcome back.' : 'A quiet space to reflect.'}
+        </h1>
+        <p className="auth-subtitle">
+          {mode === 'login'
+            ? 'Sign in to continue your conversations and check-ins.'
+            : 'Talk or write freely. Serenity listens, remembers what matters, and checks in gently.'}
+        </p>
 
-        <AnimatePresence mode="wait">
-          {/* Step 1: Auth Form */}
-          {step === 'auth' && (
-            <motion.form
-              key="auth"
-              onSubmit={handleSubmit}
-              className="auth-form"
-              initial={{ opacity: 0, x: -20 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: 20 }}
-              transition={{ duration: 0.25 }}
-            >
-              <div className="auth-tab-switcher">
-                <button
-                  type="button"
-                  className={`auth-tab ${isLogin ? 'active' : ''}`}
-                  onClick={() => setIsLogin(true)}
-                >
-                  Sign In
-                </button>
-                <button
-                  type="button"
-                  className={`auth-tab ${!isLogin ? 'active' : ''}`}
-                  onClick={() => setIsLogin(false)}
-                >
-                  Create Account
-                </button>
-              </div>
+        <div className="auth-tabs" role="tablist" aria-label="Authentication mode">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'login'}
+            className={`auth-tab ${mode === 'login' ? 'active' : ''}`}
+            onClick={() => switchMode('login')}
+          >
+            Sign in
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'register'}
+            className={`auth-tab ${mode === 'register' ? 'active' : ''}`}
+            onClick={() => switchMode('register')}
+          >
+            Create account
+          </button>
+        </div>
 
-              {!isLogin && (
-                <div className="input-group">
-                  <label className="input-label">Your Preferred Name</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g. Alex"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    className="input-field"
-                  />
-                </div>
-              )}
-
-              <div className="input-group">
-                <label className="input-label">Email Address</label>
-                <input
-                  type="email"
-                  required
-                  placeholder="you@example.com"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="input-field"
-                />
-              </div>
-
-              <div className="input-group">
-                <label className="input-label">Password</label>
-                <input
-                  type="password"
-                  required
-                  placeholder="••••••••"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="input-field"
-                />
-              </div>
-
-              <button
-                type="submit"
-                disabled={loading}
-                className="btn btn-primary btn-full"
-                style={{ marginTop: 8 }}
-              >
-                {loading ? 'Processing...' : (isLogin ? 'Sign In' : 'Continue →')}
-              </button>
-            </motion.form>
+        <form className="auth-form" onSubmit={handleSubmit} noValidate>
+          {mode === 'register' && (
+            <label className="field">
+              <span className="field-label">Name</span>
+              <input
+                className="input"
+                type="text"
+                autoComplete="name"
+                placeholder="How should Serenity address you?"
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                required
+              />
+            </label>
           )}
 
-          {/* Step 2: Onboarding */}
-          {step === 'onboarding' && (
-            <motion.form
-              key="onboarding"
-              onSubmit={handleSubmit}
-              className="auth-form"
-              initial={{ opacity: 0, x: 20 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -20 }}
-              transition={{ duration: 0.25 }}
-            >
-              <div style={{ borderBottom: '1px solid var(--border-default)', paddingBottom: 12, marginBottom: 4 }}>
-                <h3 style={{ fontSize: 16, fontWeight: 600 }}>Customize Your Experience</h3>
-                <p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
-                  Serenity respects your privacy and quiet boundaries.
-                </p>
-              </div>
+          <label className="field">
+            <span className="field-label">Email</span>
+            <input
+              className="input"
+              type="email"
+              autoComplete="email"
+              placeholder="you@example.com"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              required
+            />
+          </label>
 
-              <div className="input-group">
-                <label className="input-label">Timezone</label>
-                <input
-                  type="text"
-                  value={timezone}
-                  onChange={(e) => setTimezone(e.target.value)}
-                  className="input-field"
-                />
-              </div>
+          <label className="field">
+            <span className="field-label">Password</span>
+            <input
+              className="input"
+              type="password"
+              autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+              placeholder={mode === 'register' ? 'At least 8 characters' : 'Your password'}
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              required
+            />
+          </label>
 
-              <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8 }}>
-                  <Bell size={14} color="var(--accent)" />
-                  <label className="input-label" style={{ marginBottom: 0 }}>Quiet Hours</label>
-                </div>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                  <div className="input-group">
-                    <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Start</span>
-                    <input type="time" value={quietStart} onChange={(e) => setQuietStart(e.target.value)} className="input-field" />
-                  </div>
-                  <div className="input-group">
-                    <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>End</span>
-                    <input type="time" value={quietEnd} onChange={(e) => setQuietEnd(e.target.value)} className="input-field" />
-                  </div>
-                </div>
-              </div>
-
-              <div className="consent-box">
+          {mode === 'register' && (
+            <div className="consent-block">
+              <label className="checkbox-row">
                 <input
                   type="checkbox"
-                  id="voiceConsent"
-                  checked={voiceConsent}
-                  onChange={(e) => setVoiceConsent(e.target.checked)}
+                  checked={understood}
+                  onChange={(event) => setUnderstood(event.target.checked)}
                 />
-                <label htmlFor="voiceConsent" style={{ cursor: 'pointer' }}>
-                  <strong style={{ fontSize: 13 }}>Enable emotion analysis</strong>
-                  <p style={{ color: 'var(--text-muted)', fontSize: 11, marginTop: 2 }}>
-                    Processes acoustic features transiently. Audio is deleted immediately after processing.
-                  </p>
-                </label>
-              </div>
-
-              <div style={{ display: 'flex', gap: 10, marginTop: 8 }}>
-                <button type="button" onClick={() => setStep('auth')} className="btn btn-secondary" style={{ flex: 1 }}>
-                  Back
-                </button>
-                <button type="submit" disabled={loading} className="btn btn-primary" style={{ flex: 2 }}>
-                  {loading ? 'Creating...' : 'Start Serenity'}
-                </button>
-              </div>
-            </motion.form>
+                <span>
+                  I understand Serenity is a wellbeing companion, not a therapist, doctor, or emergency
+                  service.
+                </span>
+              </label>
+              <label className="checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={voiceConsent}
+                  onChange={(event) => setVoiceConsent(event.target.checked)}
+                />
+                <span>Analyse the tone of my voice notes to offer more attentive support (optional).</span>
+              </label>
+            </div>
           )}
-        </AnimatePresence>
 
-        <div className="auth-footer">
-          <Shield size={14} color="var(--accent)" style={{ flexShrink: 0 }} />
-          <span>Serenity is an AI companion for personal reflection, not medical diagnosis.</span>
-        </div>
-      </motion.div>
+          {error && (
+            <p className="form-error" role="alert">
+              {error}
+            </p>
+          )}
+
+          <button type="submit" className="btn btn-primary btn-block" disabled={submitting}>
+            {submitting
+              ? mode === 'login'
+                ? 'Signing in…'
+                : 'Creating your space…'
+              : mode === 'login'
+                ? 'Sign in'
+                : 'Create account'}
+          </button>
+        </form>
+
+        <p className="auth-footnote">
+          In a crisis, please contact local emergency services or a helpline. Serenity cannot provide emergency
+          support.
+        </p>
+      </div>
     </div>
   );
-};
+}

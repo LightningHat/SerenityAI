@@ -1,283 +1,182 @@
-import type { 
-  User, 
-  UserPreference, 
-  Conversation, 
-  Message, 
-  Memory, 
-  AppEvent, 
-  NotificationItem, 
-  WellbeingSummary, 
-  Intervention 
+import type {
+  AuthResponse,
+  ChatResponse,
+  Conversation,
+  Intervention,
+  Memory,
+  User,
+  UserPreference,
+  WellbeingSummary,
 } from '../types';
 
-function getApiBase(): string {
-  // 1. If VITE_API_URL was injected during build
-  if (import.meta.env.VITE_API_URL) {
-    return `${import.meta.env.VITE_API_URL.replace(/\/$/, '')}/api`;
+const TOKEN_KEY = 'serenity_token';
+
+function resolveApiBase(): string {
+  const configured = import.meta.env.VITE_API_URL as string | undefined;
+  if (configured) {
+    return `${configured.replace(/\/$/, '')}/api`;
   }
-  // 2. If running locally
-  if (typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
+  // In local dev, Vite serves the UI without an API proxy; point at FastAPI directly.
+  // In the Docker/nginx build, requests stay same-origin and nginx proxies /api.
+  if (import.meta.env.DEV) {
     return 'http://localhost:8000/api';
-  }
-  // 3. Render automatic domain fallback (e.g. serenity-frontend.onrender.com -> serenity-backend.onrender.com)
-  if (typeof window !== 'undefined' && window.location.hostname.includes('onrender.com')) {
-    const backendHost = window.location.hostname.replace('-frontend', '-backend');
-    return `https://${backendHost}/api`;
   }
   return '/api';
 }
 
-const API_BASE = getApiBase();
+const API_BASE = resolveApiBase();
 
-async function fetchWithHandler(url: string, init?: RequestInit): Promise<Response> {
-  try {
-    return await fetch(url, init);
-  } catch (err: any) {
-    if (err.name === 'TypeError' && String(err.message).toLowerCase().includes('fetch')) {
-      throw new Error(
-        'Unable to connect to Serenity backend server. ' +
-        'If using Render free tier, the server may take 30-50 seconds to wake up from cold sleep. ' +
-        'Please wait 30 seconds and click again.'
-      );
-    }
-    throw err;
-  }
+export function getToken(): string | null {
+  return localStorage.getItem(TOKEN_KEY);
 }
 
-function getAuthHeaders(isMultipart: boolean = false): Record<string, string> {
-  const token = localStorage.getItem('serenity_token');
-  const headers: Record<string, string> = {};
+export function setToken(token: string): void {
+  localStorage.setItem(TOKEN_KEY, token);
+}
+
+export function clearToken(): void {
+  localStorage.removeItem(TOKEN_KEY);
+}
+
+async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const headers = new Headers(options.headers ?? {});
+  const token = getToken();
   if (token) {
-    headers['Authorization'] = `Bearer ${token}`;
+    headers.set('Authorization', `Bearer ${token}`);
   }
-  if (!isMultipart) {
-    headers['Content-Type'] = 'application/json';
+  if (options.body !== undefined && !(options.body instanceof FormData) && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
   }
-  return headers;
+
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE}${path}`, { ...options, headers });
+  } catch {
+    throw new Error('Cannot reach the Serenity backend. Make sure the local server is running on port 8000.');
+  }
+
+  if (!response.ok) {
+    let detail = 'Something went wrong. Please try again.';
+    try {
+      const payload = await response.json();
+      if (typeof payload?.detail === 'string') {
+        detail = payload.detail;
+      } else if (Array.isArray(payload?.detail)) {
+        detail = payload.detail.map((item: { msg?: string }) => item.msg ?? 'Invalid input').join(', ');
+      }
+    } catch {
+      // Keep the generic error message.
+    }
+    if (response.status === 401) {
+      clearToken();
+    }
+    throw new Error(detail);
+  }
+
+  if (response.status === 204) {
+    return undefined as T;
+  }
+  return response.json() as Promise<T>;
+}
+
+export interface RegisterPayload {
+  name: string;
+  email: string;
+  password: string;
+  timezone?: string;
+  notifications_enabled?: boolean;
+  quiet_start?: string;
+  quiet_end?: string;
+  voice_analysis_enabled?: boolean;
+  preferred_mode?: string;
 }
 
 export const api = {
-  // Auth
-  async register(data: any): Promise<{ access_token: string; user: User }> {
-    const res = await fetchWithHandler(`${API_BASE}/auth/register`, {
+  register(payload: RegisterPayload): Promise<AuthResponse> {
+    return request<AuthResponse>('/auth/register', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(data),
+      body: JSON.stringify(payload),
     });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({ detail: 'Registration failed' }));
-      throw new Error(err.detail || 'Registration failed');
-    }
-    return res.json();
   },
 
-  async login(data: any): Promise<{ access_token: string; user: User }> {
-    const res = await fetchWithHandler(`${API_BASE}/auth/login`, {
+  login(email: string, password: string): Promise<AuthResponse> {
+    return request<AuthResponse>('/auth/login', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(data),
+      body: JSON.stringify({ email, password }),
     });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({ detail: 'Login failed' }));
-      throw new Error(err.detail || 'Login failed');
-    }
-    return res.json();
   },
 
-  async getMe(): Promise<User> {
-    const res = await fetchWithHandler(`${API_BASE}/auth/me`, {
-      headers: getAuthHeaders(),
-    });
-    if (!res.ok) throw new Error('Failed to fetch user');
-    return res.json();
+  getMe(): Promise<User> {
+    return request<User>('/auth/me');
   },
 
-  // Preferences & User
-  async updatePreferences(data: Partial<UserPreference>): Promise<UserPreference> {
-    const res = await fetchWithHandler(`${API_BASE}/users/preferences`, {
+  updatePreferences(data: Partial<UserPreference>): Promise<UserPreference> {
+    return request<UserPreference>('/users/preferences', {
       method: 'PATCH',
-      headers: getAuthHeaders(),
       body: JSON.stringify(data),
     });
-    if (!res.ok) throw new Error('Failed to update preferences');
-    return res.json();
   },
 
-  async deleteAllData(): Promise<{ message: string }> {
-    const res = await fetchWithHandler(`${API_BASE}/users/data`, {
-      method: 'DELETE',
-      headers: getAuthHeaders(),
-    });
-    if (!res.ok) throw new Error('Failed to delete account data');
-    return res.json();
+  deleteAllData(): Promise<{ message: string }> {
+    return request<{ message: string }>('/users/data', { method: 'DELETE' });
   },
 
-  // Conversations
-  async getConversations(): Promise<Conversation[]> {
-    const res = await fetchWithHandler(`${API_BASE}/conversations`, {
-      headers: getAuthHeaders(),
-    });
-    if (!res.ok) return [];
-    return res.json();
+  getConversations(): Promise<Conversation[]> {
+    return request<Conversation[]>('/conversations');
   },
 
-  async createConversation(title?: string): Promise<Conversation> {
-    const res = await fetchWithHandler(`${API_BASE}/conversations`, {
+  createConversation(title = 'New conversation'): Promise<Conversation> {
+    return request<Conversation>('/conversations', {
       method: 'POST',
-      headers: getAuthHeaders(),
-      body: JSON.stringify({ title: title || 'New Conversation' }),
+      body: JSON.stringify({ title }),
     });
-    if (!res.ok) throw new Error('Failed to create conversation');
-    return res.json();
   },
 
-  async getConversation(id: string): Promise<Conversation> {
-    const res = await fetchWithHandler(`${API_BASE}/conversations/${id}`, {
-      headers: getAuthHeaders(),
-    });
-    if (!res.ok) throw new Error('Failed to fetch conversation');
-    return res.json();
+  getConversation(id: string): Promise<Conversation> {
+    return request<Conversation>(`/conversations/${id}`);
   },
 
-  async sendTextMessage(conversationId: string, text: string): Promise<{
-    user_message: Message;
-    assistant_message: Message;
-    detected_emotion?: string;
-    extracted_memories_count: number;
-    extracted_events_count: number;
-  }> {
-    const res = await fetchWithHandler(`${API_BASE}/conversations/${conversationId}/messages`, {
+  sendTextMessage(conversationId: string, text: string): Promise<ChatResponse> {
+    return request<ChatResponse>(`/conversations/${conversationId}/messages`, {
       method: 'POST',
-      headers: getAuthHeaders(),
       body: JSON.stringify({ text }),
     });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({ detail: 'Failed to send message' }));
-      throw new Error(err.detail || 'Failed to send message');
-    }
-    return res.json();
   },
 
-  async sendVoiceMessage(conversationId: string, audioBlob: Blob): Promise<{
-    user_message: Message;
-    assistant_message: Message;
-    detected_emotion?: string;
-    extracted_memories_count: number;
-    extracted_events_count: number;
-  }> {
-    const formData = new FormData();
-    let filename = 'recording.webm';
-    if (audioBlob.type.includes('wav')) filename = 'recording.wav';
-    else if (audioBlob.type.includes('mp4')) filename = 'recording.mp4';
-    else if (audioBlob.type.includes('ogg')) filename = 'recording.ogg';
-    formData.append('audio_file', audioBlob, filename);
-
-    const res = await fetchWithHandler(`${API_BASE}/conversations/${conversationId}/voice`, {
+  sendVoiceMessage(conversationId: string, audio: Blob, filename: string): Promise<ChatResponse> {
+    const form = new FormData();
+    form.append('audio_file', audio, filename);
+    return request<ChatResponse>(`/conversations/${conversationId}/voice`, {
       method: 'POST',
-      headers: getAuthHeaders(true),
-      body: formData,
+      body: form,
     });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({ detail: 'Voice processing failed' }));
-      throw new Error(err.detail || 'Voice processing failed');
-    }
-    return res.json();
   },
 
-  // Memories
-  async getMemories(): Promise<Memory[]> {
-    const res = await fetchWithHandler(`${API_BASE}/memories`, {
-      headers: getAuthHeaders(),
-    });
-    if (!res.ok) return [];
-    return res.json();
+  getMemories(): Promise<Memory[]> {
+    return request<Memory[]>('/memories');
   },
 
-  async createMemory(data: Partial<Memory>): Promise<Memory> {
-    const res = await fetchWithHandler(`${API_BASE}/memories`, {
+  deleteMemory(id: string): Promise<{ message: string }> {
+    return request<{ message: string }>(`/memories/${id}`, { method: 'DELETE' });
+  },
+
+  getWeeklyInsights(): Promise<WellbeingSummary> {
+    return request<WellbeingSummary>('/insights/weekly');
+  },
+
+  startIntervention(typeName: string): Promise<Intervention> {
+    return request<Intervention>(`/insights/interventions/start?type_name=${encodeURIComponent(typeName)}`, {
       method: 'POST',
-      headers: getAuthHeaders(),
-      body: JSON.stringify(data),
     });
-    if (!res.ok) throw new Error('Failed to create memory');
-    return res.json();
   },
 
-  async updateMemory(id: string, data: Partial<Memory>): Promise<Memory> {
-    const res = await fetchWithHandler(`${API_BASE}/memories/${id}`, {
-      method: 'PATCH',
-      headers: getAuthHeaders(),
-      body: JSON.stringify(data),
-    });
-    if (!res.ok) throw new Error('Failed to update memory');
-    return res.json();
-  },
-
-  async deleteMemory(id: string): Promise<void> {
-    const res = await fetchWithHandler(`${API_BASE}/memories/${id}`, {
-      method: 'DELETE',
-      headers: getAuthHeaders(),
-    });
-    if (!res.ok) throw new Error('Failed to delete memory');
-  },
-
-  // Events & Notifications
-  async getEvents(): Promise<AppEvent[]> {
-    const res = await fetchWithHandler(`${API_BASE}/events`, {
-      headers: getAuthHeaders(),
-    });
-    if (!res.ok) return [];
-    return res.json();
-  },
-
-  async getNotifications(): Promise<NotificationItem[]> {
-    const res = await fetchWithHandler(`${API_BASE}/notifications`, {
-      headers: getAuthHeaders(),
-    });
-    if (!res.ok) return [];
-    return res.json();
-  },
-
-  async dismissNotification(id: string): Promise<void> {
-    await fetchWithHandler(`${API_BASE}/notifications/${id}/dismiss`, {
+  submitInterventionFeedback(
+    id: string,
+    feedback: { completed: boolean; before_rating?: number; after_rating?: number; feedback_notes?: string },
+  ): Promise<Intervention> {
+    return request<Intervention>(`/insights/interventions/${id}/feedback`, {
       method: 'POST',
-      headers: getAuthHeaders(),
-    });
-  },
-
-  // Wellbeing & Interventions
-  async getWeeklyInsights(): Promise<WellbeingSummary> {
-    const res = await fetchWithHandler(`${API_BASE}/insights/weekly`, {
-      headers: getAuthHeaders(),
-    });
-    if (!res.ok) throw new Error('Failed to fetch insights');
-    return res.json();
-  },
-
-  async getPresetInterventions(): Promise<any[]> {
-    const res = await fetchWithHandler(`${API_BASE}/insights/interventions/presets`, {
-      headers: getAuthHeaders(),
-    });
-    if (!res.ok) return [];
-    return res.json();
-  },
-
-  async startIntervention(typeName: string): Promise<Intervention> {
-    const res = await fetchWithHandler(`${API_BASE}/insights/interventions/start?type_name=${encodeURIComponent(typeName)}`, {
-      method: 'POST',
-      headers: getAuthHeaders(),
-    });
-    if (!res.ok) throw new Error('Failed to start intervention');
-    return res.json();
-  },
-
-  async submitInterventionFeedback(id: string, feedback: any): Promise<Intervention> {
-    const res = await fetchWithHandler(`${API_BASE}/insights/interventions/${id}/feedback`, {
-      method: 'POST',
-      headers: getAuthHeaders(),
       body: JSON.stringify(feedback),
     });
-    if (!res.ok) throw new Error('Failed to submit feedback');
-    return res.json();
   },
 };

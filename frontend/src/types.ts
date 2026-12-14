@@ -1,3 +1,5 @@
+export type View = 'chat' | 'insights' | 'memory' | 'settings';
+
 export interface UserPreference {
   user_id: string;
   notifications_enabled: boolean;
@@ -5,7 +7,7 @@ export interface UserPreference {
   quiet_end: string;
   voice_analysis_enabled: boolean;
   preferred_mode: string;
-  updated_at?: string;
+  updated_at?: string | null;
 }
 
 export interface User {
@@ -14,7 +16,7 @@ export interface User {
   email: string;
   timezone: string;
   created_at: string;
-  preferences?: UserPreference;
+  preferences?: UserPreference | null;
 }
 
 export interface EmotionAnalysis {
@@ -27,11 +29,11 @@ export interface EmotionAnalysis {
 export interface Message {
   id: string;
   conversation_id: string;
-  sender: 'user' | 'assistant';
+  sender: string;
   text: string;
-  audio_url?: string;
+  audio_url?: string | null;
   created_at: string;
-  emotion_analysis?: EmotionAnalysis;
+  emotion_analysis?: EmotionAnalysis | null;
 }
 
 export interface Conversation {
@@ -39,47 +41,35 @@ export interface Conversation {
   user_id: string;
   title: string;
   started_at: string;
-  ended_at?: string;
+  ended_at?: string | null;
   messages?: Message[];
+}
+
+export interface ChatResponse {
+  user_message: Message;
+  assistant_message: Message;
+  detected_emotion?: string | null;
+  extracted_memories_count: number;
+  extracted_events_count: number;
 }
 
 export interface Memory {
   id: string;
   user_id: string;
-  type: 'fact' | 'preference' | 'goal' | 'person' | 'milestone';
+  type: string;
   content: string;
   importance: number;
-  expires_at?: string;
+  expires_at?: string | null;
+  source_message_id?: string | null;
   created_at: string;
-  updated_at?: string;
-}
-
-export interface AppEvent {
-  id: string;
-  user_id: string;
-  title: string;
-  event_time: string;
-  follow_up_enabled: boolean;
-  status: 'pending' | 'confirmed' | 'completed' | 'cancelled';
-  created_at: string;
-}
-
-export interface NotificationItem {
-  id: string;
-  user_id: string;
-  event_id?: string;
-  message: string;
-  scheduled_at: string;
-  sent_at?: string;
-  status: 'pending' | 'sent' | 'dismissed' | 'cancelled';
-  created_at: string;
+  updated_at?: string | null;
 }
 
 export interface WeeklyTrendItem {
   day: string;
   date: string;
   dominant_emotion: string;
-  stress_level?: number;
+  stress_level?: number | null;
   conversations_count: number;
 }
 
@@ -90,17 +80,23 @@ export interface Intervention {
   title: string;
   description: string;
   recommended_at: string;
-  completed_at?: string;
-  before_rating?: number;
-  after_rating?: number;
-  feedback_notes?: string;
+  completed_at?: string | null;
+  before_rating?: number | null;
+  after_rating?: number | null;
+  feedback_notes?: string | null;
 }
 
 export interface WellbeingSummary {
   total_conversations: number;
   most_frequent_emotions: Record<string, number>;
-  average_stress?: number;
+  average_stress?: number | null;
   weekly_trends: WeeklyTrendItem[];
   recent_interventions: Intervention[];
   summary_text: string;
+}
+
+export interface AuthResponse {
+  access_token: string;
+  token_type: string;
+  user: User;
 }

@@ -1,235 +1,258 @@
-import React, { useState } from 'react';
-import { motion } from 'framer-motion';
+import { useState } from 'react';
+import { Shield, UserRound } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
-import {
-  Settings as SettingsIcon,
-  Bell,
-  Mic,
-  Trash2,
-  Check,
-  AlertTriangle,
-  X
-} from 'lucide-react';
 
-export const SettingsPage: React.FC = () => {
+export function SettingsPage() {
   const { user, updatePreferences, logout } = useAuth();
+  const preferences = user?.preferences;
+  const [notifications, setNotifications] = useState(preferences?.notifications_enabled ?? true);
+  const [quietStart, setQuietStart] = useState(preferences?.quiet_start ?? '22:00');
+  const [quietEnd, setQuietEnd] = useState(preferences?.quiet_end ?? '07:00');
+  const [voiceAnalysis, setVoiceAnalysis] = useState(preferences?.voice_analysis_enabled ?? true);
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const [notificationsEnabled, setNotificationsEnabled] = useState(user?.preferences?.notifications_enabled ?? true);
-  const [quietStart, setQuietStart] = useState(user?.preferences?.quiet_start ?? '22:00');
-  const [quietEnd, setQuietEnd] = useState(user?.preferences?.quiet_end ?? '07:00');
-  const [voiceAnalysisEnabled, setVoiceAnalysisEnabled] = useState(user?.preferences?.voice_analysis_enabled ?? true);
-  const [savedSuccess, setSavedSuccess] = useState(false);
-  const [showDeleteModal, setShowDeleteModal] = useState(false);
-  const [deleteConfirmText, setDeleteConfirmText] = useState('');
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [confirmText, setConfirmText] = useState('');
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
-  const handleSavePreferences = async (e: React.FormEvent) => {
-    e.preventDefault();
+  if (!user) {
+    return null;
+  }
+
+  const handleSave = async () => {
+    setSaving(true);
+    setError(null);
     try {
       await updatePreferences({
-        notifications_enabled: notificationsEnabled,
+        notifications_enabled: notifications,
         quiet_start: quietStart,
         quiet_end: quietEnd,
-        voice_analysis_enabled: voiceAnalysisEnabled,
+        voice_analysis_enabled: voiceAnalysis,
       });
-      setSavedSuccess(true);
-      setTimeout(() => setSavedSuccess(false), 3000);
-    } catch (e) {
-      alert('Failed to save settings');
+      setSaved(true);
+      window.setTimeout(() => setSaved(false), 2500);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save your preferences.');
+    } finally {
+      setSaving(false);
     }
   };
 
-  const handlePurgeAllData = async () => {
-    if (deleteConfirmText.toLowerCase() !== 'delete all data') return;
+  const handleDelete = async () => {
+    if (confirmText !== 'DELETE') {
+      return;
+    }
+    setDeleting(true);
+    setDeleteError(null);
     try {
       await api.deleteAllData();
       logout();
-    } catch (e) {
-      alert('Error deleting data');
+    } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : 'Could not delete your data.');
+      setDeleting(false);
     }
   };
 
   return (
-    <div className="page-container" style={{ maxWidth: 800 }}>
-      <div className="page-header">
-        <h1 className="page-title">
-          <SettingsIcon size={24} color="var(--accent)" />
-          Settings & Privacy
-        </h1>
-        <p className="page-subtitle">
-          Control notifications, quiet hours, voice analysis, and data retention.
+    <div className="page">
+      <header className="page-head">
+        <div>
+          <span className="eyebrow">Your space, your rules</span>
+          <h1 className="page-title">Settings</h1>
+        </div>
+      </header>
+
+      <div className="settings-grid">
+        <section className="card settings-section">
+          <div className="settings-section-head">
+            <span className="settings-icon">
+              <UserRound size={18} strokeWidth={1.7} />
+            </span>
+            <div>
+              <h2 className="card-title">Profile</h2>
+              <p className="card-caption">How Serenity knows you.</p>
+            </div>
+          </div>
+          <dl className="profile-list">
+            <div>
+              <dt>Name</dt>
+              <dd>{user.name}</dd>
+            </div>
+            <div>
+              <dt>Email</dt>
+              <dd>{user.email}</dd>
+            </div>
+            <div>
+              <dt>Timezone</dt>
+              <dd>{user.timezone}</dd>
+            </div>
+          </dl>
+        </section>
+
+        <section className="card settings-section">
+          <h2 className="card-title">Preferences</h2>
+
+          <div className="settings-row">
+            <div className="settings-row-main">
+              <span className="settings-row-title">Follow-up notifications</span>
+              <span className="settings-row-copy">
+                Gentle check-ins after events you mention, kept inside your quiet hours.
+              </span>
+            </div>
+            <label className="switch">
+              <input
+                type="checkbox"
+                checked={notifications}
+                onChange={(event) => setNotifications(event.target.checked)}
+                aria-label="Enable follow-up notifications"
+              />
+              <span className="switch-track" />
+            </label>
+          </div>
+
+          <div className="settings-row">
+            <div className="settings-row-main">
+              <span className="settings-row-title">Quiet hours</span>
+              <span className="settings-row-copy">No check-ins will be scheduled during this window.</span>
+            </div>
+            <div className="time-row">
+              <label className="time-field">
+                <span>From</span>
+                <input
+                  className="input input-time"
+                  type="time"
+                  value={quietStart}
+                  onChange={(event) => setQuietStart(event.target.value)}
+                />
+              </label>
+              <label className="time-field">
+                <span>To</span>
+                <input
+                  className="input input-time"
+                  type="time"
+                  value={quietEnd}
+                  onChange={(event) => setQuietEnd(event.target.value)}
+                />
+              </label>
+            </div>
+          </div>
+
+          <div className="settings-row">
+            <div className="settings-row-main">
+              <span className="settings-row-title">Voice tone analysis</span>
+              <span className="settings-row-copy">
+                Estimate emotional tone from your voice notes. The audio itself is deleted after processing.
+              </span>
+            </div>
+            <label className="switch">
+              <input
+                type="checkbox"
+                checked={voiceAnalysis}
+                onChange={(event) => setVoiceAnalysis(event.target.checked)}
+                aria-label="Enable voice tone analysis"
+              />
+              <span className="switch-track" />
+            </label>
+          </div>
+
+          {error && (
+            <p className="form-error" role="alert">
+              {error}
+            </p>
+          )}
+
+          <div className="save-row">
+            <button type="button" className="btn btn-primary" onClick={() => void handleSave()} disabled={saving}>
+              {saving ? 'Saving…' : 'Save preferences'}
+            </button>
+            {saved && <span className="saved-note">Saved</span>}
+          </div>
+        </section>
+
+        <section className="card settings-section">
+          <div className="settings-section-head">
+            <span className="settings-icon">
+              <Shield size={18} strokeWidth={1.7} />
+            </span>
+            <div>
+              <h2 className="card-title">Privacy and data</h2>
+              <p className="card-caption">You stay in control of what is stored.</p>
+            </div>
+          </div>
+          <p className="settings-copy">
+            Serenity stores your conversations, extracted memories, emotional estimates, and grounding history
+            so it can support you over time. Voice recordings are removed after transcription. Deleting your
+            account removes everything permanently.
+          </p>
+          <div className="danger-zone">
+            <div>
+              <span className="danger-title">Delete account and all data</span>
+              <span className="settings-row-copy">This cannot be undone.</span>
+            </div>
+            <button type="button" className="btn btn-danger" onClick={() => setDeleteOpen(true)}>
+              Delete everything
+            </button>
+          </div>
+        </section>
+
+        <p className="page-footnote">
+          Serenity is a wellness companion. It does not diagnose conditions, provide therapy, or replace
+          professional care. If you are in danger, contact local emergency services or a crisis helpline.
         </p>
       </div>
 
-      {savedSuccess && (
-        <motion.div
-          className="success-toast"
-          initial={{ opacity: 0, y: -8 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0 }}
-        >
-          <Check size={16} />
-          Preferences saved successfully!
-        </motion.div>
-      )}
-
-      <form onSubmit={handleSavePreferences} style={{ display: 'flex', flexDirection: 'column', gap: 0 }}>
-        {/* Notifications Section */}
-        <motion.div
-          className="card settings-section"
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.1 }}
-        >
-          <h2 className="settings-section-title">
-            <Bell size={18} color="var(--accent)" />
-            Follow-ups & Quiet Hours
-          </h2>
-
-          <div className="settings-row">
-            <div className="settings-row-info">
-              <h3>Follow-up Notifications</h3>
-              <p>Allow Serenity to follow up on important events you mention.</p>
-            </div>
-            <label className="toggle-switch">
-              <input
-                type="checkbox"
-                checked={notificationsEnabled}
-                onChange={(e) => setNotificationsEnabled(e.target.checked)}
-              />
-              <span className="toggle-slider" />
-            </label>
-          </div>
-
-          <hr className="settings-divider" />
-
-          <div>
-            <label className="input-label" style={{ marginBottom: 10 }}>Quiet Hours Window</label>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-              <div className="input-group">
-                <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Start</span>
-                <input type="time" value={quietStart} onChange={(e) => setQuietStart(e.target.value)} className="input-field" />
-              </div>
-              <div className="input-group">
-                <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>End</span>
-                <input type="time" value={quietEnd} onChange={(e) => setQuietEnd(e.target.value)} className="input-field" />
-              </div>
-            </div>
-          </div>
-        </motion.div>
-
-        {/* Voice Section */}
-        <motion.div
-          className="card settings-section"
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.15 }}
-        >
-          <h2 className="settings-section-title">
-            <Mic size={18} color="var(--accent)" />
-            Voice & Affect Privacy
-          </h2>
-
-          <div className="settings-row">
-            <div className="settings-row-info">
-              <h3>Acoustic Emotion Analysis</h3>
-              <p>Extracts non-clinical pitch/energy features transiently. Audio is purged immediately after processing.</p>
-            </div>
-            <label className="toggle-switch">
-              <input
-                type="checkbox"
-                checked={voiceAnalysisEnabled}
-                onChange={(e) => setVoiceAnalysisEnabled(e.target.checked)}
-              />
-              <span className="toggle-slider" />
-            </label>
-          </div>
-        </motion.div>
-
-        <button type="submit" className="btn btn-primary" style={{ alignSelf: 'flex-start', marginTop: 4 }}>
-          Save Preferences
-        </button>
-      </form>
-
-      {/* Danger Zone */}
-      <motion.div
-        className="card settings-section danger-zone"
-        style={{ marginTop: 32 }}
-        initial={{ opacity: 0, y: 12 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.2 }}
-      >
-        <h2 className="settings-section-title danger-title">
-          <Trash2 size={18} />
-          Data Ownership & Account Purge
-        </h2>
-        <p style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 16, lineHeight: 1.5 }}>
-          Permanently delete all chat history, memories, events, and account data.
-        </p>
-        <button type="button" onClick={() => setShowDeleteModal(true)} className="btn btn-danger">
-          Delete All Data & Account
-        </button>
-      </motion.div>
-
-      {/* Delete Confirmation Modal */}
-      {showDeleteModal && (
-        <motion.div
-          className="modal-overlay"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-        >
-          <motion.div
-            className="modal-panel"
-            style={{ textAlign: 'center' }}
-            initial={{ scale: 0.9, opacity: 0 }}
-            animate={{ scale: 1, opacity: 1 }}
-            transition={{ type: 'spring', stiffness: 300, damping: 30 }}
-          >
-            <button onClick={() => { setShowDeleteModal(false); setDeleteConfirmText(''); }} className="modal-close">
-              <X size={18} />
-            </button>
-
-            <AlertTriangle size={40} color="var(--accent-rose)" style={{ margin: '0 auto 14px' }} />
-            <h3 className="modal-title" style={{ marginBottom: 8 }}>Confirm Data Purge</h3>
-            <p style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 20, lineHeight: 1.5 }}>
-              This is permanent. All data will be irrevocably deleted.
+      {deleteOpen && (
+        <div className="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="delete-title">
+          <div className="modal">
+            <h2 id="delete-title" className="modal-title">
+              Delete everything?
+            </h2>
+            <p className="modal-copy">
+              This permanently removes your account, conversations, memories, and insights. There is no
+              recovery. Type <strong>DELETE</strong> to confirm.
             </p>
-
-            <div style={{ textAlign: 'left', marginBottom: 20 }}>
-              <label className="input-label">
-                Type <strong style={{ color: 'var(--text-primary)' }}>delete all data</strong> to confirm:
-              </label>
-              <input
-                type="text"
-                value={deleteConfirmText}
-                onChange={(e) => setDeleteConfirmText(e.target.value)}
-                placeholder="delete all data"
-                className="input-field"
-              />
-            </div>
-
-            <div style={{ display: 'flex', gap: 10 }}>
+            <input
+              className="input"
+              type="text"
+              value={confirmText}
+              onChange={(event) => setConfirmText(event.target.value)}
+              placeholder="DELETE"
+              aria-label="Type DELETE to confirm"
+            />
+            {deleteError && (
+              <p className="form-error" role="alert">
+                {deleteError}
+              </p>
+            )}
+            <div className="modal-actions">
               <button
                 type="button"
-                onClick={() => { setShowDeleteModal(false); setDeleteConfirmText(''); }}
-                className="btn btn-secondary"
-                style={{ flex: 1 }}
+                className="btn btn-ghost"
+                onClick={() => {
+                  setDeleteOpen(false);
+                  setConfirmText('');
+                  setDeleteError(null);
+                }}
+                disabled={deleting}
               >
-                Cancel
+                Keep my account
               </button>
               <button
                 type="button"
-                onClick={handlePurgeAllData}
-                disabled={deleteConfirmText.toLowerCase() !== 'delete all data'}
                 className="btn btn-danger"
-                style={{ flex: 2 }}
+                onClick={() => void handleDelete()}
+                disabled={deleting || confirmText !== 'DELETE'}
               >
-                Permanently Delete
+                {deleting ? 'Deleting…' : 'Delete permanently'}
               </button>
             </div>
-          </motion.div>
-        </motion.div>
+          </div>
+        </div>
       )}
     </div>
   );
-};
+}

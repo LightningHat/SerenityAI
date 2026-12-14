@@ -68,7 +68,8 @@ class LLMService:
         formatted_messages.append({"role": "user", "content": user_message})
 
         if not self.client:
-            return "I'm here with you. (Groq API key is not configured; running in offline simulation mode)."
+            logger.warning("Groq API key is not configured; using offline reflective fallback.")
+            return self._offline_reply(detected_emotion)
 
         try:
             completion = self.client.chat.completions.create(
@@ -90,6 +91,35 @@ class LLMService:
                 return completion.choices[0].message.content.strip()
             except Exception as e2:
                 logger.error(f"LLM generation failed: {e2}")
-                return "I hear you, and I'm listening. Thank you for sharing that with me."
+                return self._offline_reply(detected_emotion)
+
+    @staticmethod
+    def _offline_reply(detected_emotion: Optional[str] = None) -> str:
+        """Lightweight deterministic fallback so the companion stays useful without a live LLM."""
+        replies = {
+            "sad": (
+                "I'm sorry this is weighing on you. You don't have to sort it all out at once — "
+                "what feels heaviest right now?"
+            ),
+            "fearful": (
+                "It makes sense to feel on edge when something matters to you. Try softening your jaw "
+                "and taking one slow breath. What part of it is worrying you most?"
+            ),
+            "angry": (
+                "That sounds genuinely frustrating. What would help even a little right now — "
+                "talking it through, or stepping away for a moment?"
+            ),
+            "happy": (
+                "It's good to hear you're in a steadier place. What has been helping lately that "
+                "you'd like to hold on to?"
+            ),
+            "calm": (
+                "It's good to hear you're in a steadier place. What has been helping lately that "
+                "you'd like to hold on to?"
+            ),
+        }
+        if detected_emotion in replies:
+            return replies[detected_emotion]
+        return "Thank you for sharing that with me. I'm listening — what has been on your mind most today?"
 
 llm_service = LLMService()
