@@ -77,9 +77,6 @@ export function BreathingModal({ open, onClose }: BreathingModalProps) {
       void api
         .submitInterventionFeedback(interventionId, {
           completed: true,
-          before_rating: 7,
-          after_rating: 4,
-          feedback_notes: 'Completed box breathing in the demo UI.',
         })
         .catch(() => undefined);
     }

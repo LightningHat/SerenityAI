@@ -1,4 +1,4 @@
-import os
+import asyncio
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -6,6 +6,7 @@ from backend.app.core.config import settings
 from backend.app.db.session import engine, Base
 from backend.app.api.api import api_router
 from backend.app.services.scheduler_service import scheduler_service
+from backend.app.services.emotion_service import emotion_service
 import backend.app.models # Register all models
 
 @asynccontextmanager
@@ -18,12 +19,17 @@ async def lifespan(app: FastAPI):
         import logging
         logging.getLogger("uvicorn.error").error(f"Database initialization notice: {e}")
     
+    # The audio library compiles itself on first use, which takes several seconds.
+    # Do that now, in the background, rather than during someone's first turn.
+    warm_up = asyncio.create_task(asyncio.to_thread(emotion_service.warm_up))
+
     # Start APScheduler background worker
     scheduler_service.start()
     
     yield
     
     # Shutdown
+    warm_up.cancel()
     scheduler_service.shutdown()
 
 app = FastAPI(

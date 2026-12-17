@@ -3,7 +3,14 @@ import { Shield, UserRound } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
 
-export function SettingsPage() {
+interface SettingsPageProps {
+  onChangeMode: () => void;
+  onCalibrate: () => void;
+}
+
+const MODE_LABELS: Record<string, string> = { text: 'Text only', voice: 'Voice only', video: 'Video + voice' };
+
+export function SettingsPage({ onChangeMode, onCalibrate }: SettingsPageProps) {
   const { user, updatePreferences, logout } = useAuth();
   const preferences = user?.preferences;
   const [notifications, setNotifications] = useState(preferences?.notifications_enabled ?? true);
@@ -143,9 +150,29 @@ export function SettingsPage() {
 
           <div className="settings-row">
             <div className="settings-row-main">
-              <span className="settings-row-title">Voice tone analysis</span>
+              <span className="settings-row-title">
+                How you talk: {MODE_LABELS[preferences?.preferred_mode ?? ''] ?? 'Not chosen'}
+              </span>
+              <span className="settings-row-copy">Text only, voice only, or video with voice.</span>
+            </div>
+            <div className="session-head-actions">
+              {(preferences?.preferred_mode === 'voice' || preferences?.preferred_mode === 'video') && (
+                <button type="button" className="btn btn-ghost btn-sm" onClick={onCalibrate}>
+                  {preferences.preferred_mode === 'video' ? 'Relearn my voice and face' : 'Relearn my voice'}
+                </button>
+              )}
+              <button type="button" className="btn btn-ghost btn-sm" onClick={onChangeMode}>
+                Change
+              </button>
+            </div>
+          </div>
+
+          <div className="settings-row">
+            <div className="settings-row-main">
+              <span className="settings-row-title">Emotion estimates</span>
               <span className="settings-row-copy">
-                Estimate emotional tone from your voice notes. The audio itself is deleted after processing.
+                From your voice, and your face in video sessions. Turning this off switches you to text only and deletes
+                your voice and face measurements.
               </span>
             </div>
             <label className="switch">
@@ -153,7 +180,7 @@ export function SettingsPage() {
                 type="checkbox"
                 checked={voiceAnalysis}
                 onChange={(event) => setVoiceAnalysis(event.target.checked)}
-                aria-label="Enable voice tone analysis"
+                aria-label="Enable emotion estimates"
               />
               <span className="switch-track" />
             </label>
@@ -184,8 +211,8 @@ export function SettingsPage() {
             </div>
           </div>
           <p className="settings-copy">
-            Serenity stores your conversations, extracted memories, emotional estimates, and grounding history
-            so it can support you over time. Voice recordings are removed after transcription. Deleting your
+            Serenity stores your conversations, check-in reports, extracted memories, emotional estimates, and
+            grounding history so it can support you over time. Voice recordings are removed after transcription, and a picture is kept only if you add one to a report. Deleting your
             account removes everything permanently.
           </p>
           <div className="danger-zone">

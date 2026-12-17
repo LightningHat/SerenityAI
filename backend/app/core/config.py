@@ -35,11 +35,18 @@ class Settings(BaseSettings):
     GROQ_MODEL: str = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
     GROQ_FALLBACK_MODEL: str = "openai/gpt-oss-20b"
     GROQ_WHISPER_MODEL: str = "whisper-large-v3-turbo"
+    GROQ_TTS_MODEL: str = "canopylabs/orpheus-v1-english"
+    GROQ_TTS_VOICE: str = "hannah"
 
     # ML Model paths
-    MODEL_PATH: str = str(BASE_DIR / "models" / "emotion_model.pkl")
-    ENCODER_PATH: str = str(BASE_DIR / "models" / "label_encoder.pkl")
+    VOICE_MODEL_PATH: str = str(BASE_DIR / "models" / "voice_emotion.joblib")
+    FACE_MODEL_PATH: str = str(BASE_DIR / "models" / "face_emotion.onnx")
+    # Readings below this confidence are shown as "unclear" instead of guessed.
+    EMOTION_CUTOFF: float = 0.6
     AUDIO_UPLOAD_DIR: str = str(BASE_DIR / "uploads")
+    MAX_AUDIO_UPLOAD_BYTES: int = 12 * 1024 * 1024
+    MAX_FACE_UPLOAD_BYTES: int = 200 * 1024
+    MAX_PHOTO_UPLOAD_BYTES: int = 2 * 1024 * 1024
 
     # Notification & Quiet Hours defaults
     DEFAULT_QUIET_START: str = "22:00"

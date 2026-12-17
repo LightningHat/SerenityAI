@@ -3,6 +3,7 @@ from backend.app.models.conversation import Conversation, Message, EmotionAnalys
 from backend.app.models.memory import Memory
 from backend.app.models.event import Event, Notification
 from backend.app.models.wellbeing import WellbeingEntry, Intervention
+from backend.app.models.assessment import Assessment, AssessmentPhoto, FaceBaseline, VoiceBaseline
 
 __all__ = [
     "User",
@@ -15,4 +16,8 @@ __all__ = [
     "Notification",
     "WellbeingEntry",
     "Intervention",
+    "Assessment",
+    "AssessmentPhoto",
+    "FaceBaseline",
+    "VoiceBaseline",
 ]

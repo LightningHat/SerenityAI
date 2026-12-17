@@ -1,0 +1,60 @@
+{
+  "version": "voice_v3",
+  "dataset": "RAVDESS speech (acted clips)",
+  "method": "8-fold cross-validation; test actors never heard in training",
+  "actors": 24,
+  "studio_microphone": [
+    {
+      "cutoff": 0.0,
+      "answered": 1.0,
+      "accuracy": 0.666
+    },
+    {
+      "cutoff": 0.5,
+      "answered": 0.744,
+      "accuracy": 0.724
+    },
+    {
+      "cutoff": 0.6,
+      "answered": 0.545,
+      "accuracy": 0.778
+    },
+    {
+      "cutoff": 0.7,
+      "answered": 0.358,
+      "accuracy": 0.861
+    },
+    {
+      "cutoff": 0.8,
+      "answered": 0.16,
+      "accuracy": 0.944
+    }
+  ],
+  "simulated_microphones": [
+    {
+      "cutoff": 0.0,
+      "answered": 1.0,
+      "accuracy": 0.633
+    },
+    {
+      "cutoff": 0.5,
+      "answered": 0.757,
+      "accuracy": 0.707
+    },
+    {
+      "cutoff": 0.6,
+      "answered": 0.571,
+      "accuracy": 0.757
+    },
+    {
+      "cutoff": 0.7,
+      "answered": 0.375,
+      "accuracy": 0.823
+    },
+    {
+      "cutoff": 0.8,
+      "answered": 0.192,
+      "accuracy": 0.866
+    }
+  ]
+}

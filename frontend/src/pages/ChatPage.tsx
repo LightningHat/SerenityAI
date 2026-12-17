@@ -1,12 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertCircle, Leaf, Mic, Plus, Send, Square, X } from 'lucide-react';
+import { AlertCircle, Leaf, Plus, Send } from 'lucide-react';
 import { CrisisModal } from '../components/CrisisModal';
-import { VoiceWaveform } from '../components/VoiceWaveform';
 import { api } from '../services/api';
-import type { Conversation, Message } from '../types';
-
-const CRISIS_MARKERS = /988|findahelpline|Tele-MANAS|14416|741741|Kiran Mental Health/i;
-const MAX_RECORDING_SECONDS = 90;
+import type { ChatResponse, Conversation, Message } from '../types';
 
 const SUGGESTIONS = [
   'I have a big presentation tomorrow and I am nervous.',
@@ -22,17 +18,7 @@ function formatTime(value: string): string {
   return date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 }
 
-function recordingExtension(mimeType: string): string {
-  if (mimeType.includes('mp4')) {
-    return 'mp4';
-  }
-  if (mimeType.includes('ogg')) {
-    return 'ogg';
-  }
-  return 'webm';
-}
-
-export function ChatPage() {
+export function ChatPage({ onChangeMode }: { onChangeMode: () => void }) {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -42,17 +28,9 @@ export function ChatPage() {
   const [crisisOpen, setCrisisOpen] = useState(false);
 
   const [draft, setDraft] = useState('');
-  const [recording, setRecording] = useState(false);
-  const [recordingSeconds, setRecordingSeconds] = useState(0);
-  const [voiceStream, setVoiceStream] = useState<MediaStream | null>(null);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
-  const recorderRef = useRef<MediaRecorder | null>(null);
-  const chunksRef = useRef<Blob[]>([]);
-  const streamRef = useRef<MediaStream | null>(null);
-  const discardRef = useRef(false);
-  const timerRef = useRef<number | null>(null);
   const skipFetchRef = useRef<string | null>(null);
 
   const scrollToBottom = useCallback(() => {
@@ -102,32 +80,7 @@ export function ChatPage() {
 
   useEffect(() => {
     scrollToBottom();
-  }, [messages, sending, recording, scrollToBottom]);
-
-  const stopTimer = () => {
-    if (timerRef.current !== null) {
-      window.clearInterval(timerRef.current);
-      timerRef.current = null;
-    }
-  };
-
-  const stopStream = useCallback(() => {
-    streamRef.current?.getTracks().forEach((track) => track.stop());
-    streamRef.current = null;
-    setVoiceStream(null);
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      stopTimer();
-      discardRef.current = true;
-      const recorder = recorderRef.current;
-      if (recorder && recorder.state !== 'inactive') {
-        recorder.stop();
-      }
-      stopStream();
-    };
-  }, [stopStream]);
+  }, [messages, sending, scrollToBottom]);
 
   const refreshConversations = async () => {
     try {
@@ -149,16 +102,16 @@ export function ChatPage() {
     return created.id;
   };
 
-  const appendReply = (reply: { user_message: Message; assistant_message: Message }) => {
+  const appendReply = (reply: ChatResponse) => {
     setMessages((current) => [...current, reply.user_message, reply.assistant_message]);
-    if (CRISIS_MARKERS.test(reply.assistant_message.text)) {
+    if (reply.is_crisis) {
       setCrisisOpen(true);
     }
   };
 
   const handleSendText = async () => {
     const text = draft.trim();
-    if (!text || sending || recording) {
+    if (!text || sending) {
       return;
     }
     setSending(true);
@@ -180,84 +133,6 @@ export function ChatPage() {
     }
   };
 
-  const stopRecording = (discard: boolean) => {
-    discardRef.current = discard;
-    const recorder = recorderRef.current;
-    if (recorder && recorder.state !== 'inactive') {
-      recorder.stop();
-    }
-  };
-
-  const startRecording = async () => {
-    setError(null);
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      streamRef.current = stream;
-      setVoiceStream(stream);
-
-      const mimeCandidates = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'];
-      const mimeType = mimeCandidates.find((candidate) => MediaRecorder.isTypeSupported(candidate));
-      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
-      recorderRef.current = recorder;
-      chunksRef.current = [];
-      discardRef.current = false;
-
-      recorder.ondataavailable = (event) => {
-        if (event.data.size > 0) {
-          chunksRef.current.push(event.data);
-        }
-      };
-
-      recorder.onstop = async () => {
-        stopTimer();
-        const discarded = discardRef.current;
-        const recordedType = recorder.mimeType || mimeType || 'audio/webm';
-        const blob = new Blob(chunksRef.current, { type: recordedType });
-        chunksRef.current = [];
-        setRecording(false);
-        setRecordingSeconds(0);
-        stopStream();
-
-        if (discarded || blob.size < 1000) {
-          return;
-        }
-
-        setSending(true);
-        setError(null);
-        try {
-          const conversationId = await ensureConversation('Voice note');
-          const reply = await api.sendVoiceMessage(
-            conversationId,
-            blob,
-            `voice-note.${recordingExtension(recordedType)}`,
-          );
-          appendReply(reply);
-          void refreshConversations();
-        } catch (err) {
-          setError(err instanceof Error ? err.message : 'Could not process that voice note.');
-        } finally {
-          setSending(false);
-        }
-      };
-
-      recorder.start();
-      setRecording(true);
-      setRecordingSeconds(0);
-      timerRef.current = window.setInterval(() => {
-        setRecordingSeconds((seconds) => {
-          if (seconds + 1 >= MAX_RECORDING_SECONDS) {
-            stopRecording(false);
-            return MAX_RECORDING_SECONDS;
-          }
-          return seconds + 1;
-        });
-      }, 1000);
-    } catch {
-      stopStream();
-      setError('Microphone access was blocked. Allow microphone permissions in your browser and try again.');
-    }
-  };
-
   const startNewConversation = () => {
     setActiveId(null);
     setMessages([]);
@@ -268,8 +143,6 @@ export function ChatPage() {
 
   const activeConversation = conversations.find((item) => item.id === activeId);
   const hasMessages = messages.length > 0;
-  const minutes = Math.floor(recordingSeconds / 60);
-  const seconds = String(recordingSeconds % 60).padStart(2, '0');
 
   return (
     <div className="page chat-page">
@@ -280,10 +153,15 @@ export function ChatPage() {
             {activeConversation ? activeConversation.title : 'Chat'}
           </h1>
         </div>
-        <button type="button" className="btn btn-ghost" onClick={startNewConversation}>
-          <Plus size={16} strokeWidth={1.8} />
-          <span>New</span>
-        </button>
+        <div className="session-head-actions">
+          <button type="button" className="btn btn-ghost" onClick={onChangeMode}>
+            Change mode
+          </button>
+          <button type="button" className="btn btn-ghost" onClick={startNewConversation}>
+            <Plus size={16} strokeWidth={1.8} />
+            <span>New</span>
+          </button>
+        </div>
       </header>
 
       {conversations.length > 0 && (
@@ -314,7 +192,7 @@ export function ChatPage() {
               </div>
               <h2 className="chat-empty-title">How are you feeling today?</h2>
               <p className="chat-empty-copy">
-                Write a few lines or record a voice note. Serenity will listen, respond, and remember what
+                Write a few lines. Serenity will listen, respond, and remember what
                 matters for next time.
               </p>
               <div className="suggestions">
@@ -347,7 +225,7 @@ export function ChatPage() {
                         </span>
                       )}
                       {isUser && <span className="message-author">You</span>}
-                      {isUser && message.emotion_analysis && (
+                      {isUser && message.emotion_analysis && message.emotion_analysis.emotion !== 'unclear' && (
                         <span className="emotion-pill">{message.emotion_analysis.emotion}</span>
                       )}
                       <span className="message-time">{formatTime(message.created_at)}</span>
@@ -382,24 +260,7 @@ export function ChatPage() {
           </div>
         )}
 
-        <div className={`composer ${recording ? 'composer-recording' : ''}`}>
-          {recording ? (
-            <div className="recording-strip">
-              <span className="recording-dot" aria-hidden="true" />
-              <span className="recording-time">
-                {minutes}:{seconds}
-              </span>
-              <VoiceWaveform active={recording} stream={voiceStream} />
-              <button
-                type="button"
-                className="icon-btn"
-                onClick={() => stopRecording(true)}
-                aria-label="Discard voice note"
-              >
-                <X size={17} />
-              </button>
-            </div>
-          ) : (
+        <div className="composer">
             <textarea
               ref={textareaRef}
               className="composer-input"
@@ -420,35 +281,13 @@ export function ChatPage() {
               }}
               disabled={sending}
             />
-          )}
 
           <div className="composer-actions">
-            {recording ? (
-              <button
-                type="button"
-                className="icon-btn icon-btn-danger"
-                onClick={() => stopRecording(false)}
-                aria-label="Stop and send voice note"
-              >
-                <Square size={15} fill="currentColor" />
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="icon-btn"
-                onClick={() => void startRecording()}
-                disabled={sending}
-                aria-label="Record a voice note"
-                title="Record a voice note"
-              >
-                <Mic size={17} strokeWidth={1.8} />
-              </button>
-            )}
             <button
               type="button"
               className="icon-btn icon-btn-solid"
               onClick={() => void handleSendText()}
-              disabled={sending || recording || !draft.trim()}
+              disabled={sending || !draft.trim()}
               aria-label="Send message"
             >
               <Send size={16} strokeWidth={1.9} />
@@ -457,8 +296,7 @@ export function ChatPage() {
         </div>
 
         <p className="composer-note">
-          Serenity is a wellbeing companion, not a therapist or emergency service. Voice notes are transcribed
-          to text and the audio is deleted after processing.
+          Serenity is a wellbeing companion, not a therapist or emergency service.
         </p>
       </section>
 

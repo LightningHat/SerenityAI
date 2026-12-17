@@ -1,9 +1,13 @@
 import type {
   AuthResponse,
   ChatResponse,
+  CheckIn,
+  CheckInListItem,
   Conversation,
+  Doctor,
   Intervention,
   Memory,
+  SessionMode,
   User,
   UserPreference,
   WellbeingSummary,
@@ -38,7 +42,16 @@ export function clearToken(): void {
   localStorage.removeItem(TOKEN_KEY);
 }
 
-async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function send(path: string, options: RequestInit = {}): Promise<Response> {
   const headers = new Headers(options.headers ?? {});
   const token = getToken();
   if (token) {
@@ -52,7 +65,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   try {
     response = await fetch(`${API_BASE}${path}`, { ...options, headers });
   } catch {
-    throw new Error('Cannot reach the Serenity backend. Make sure the local server is running on port 8000.');
+    throw new ApiError('Cannot reach Serenity. Check your connection and try again.', 0);
   }
 
   if (!response.ok) {
@@ -70,13 +83,51 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     if (response.status === 401) {
       clearToken();
     }
-    throw new Error(detail);
+    if (response.status === 429) {
+      detail = 'Serenity is getting too many requests. Wait a moment and try again.';
+    }
+    throw new ApiError(detail, response.status);
   }
+  return response;
+}
 
+async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const response = await send(path, options);
   if (response.status === 204) {
     return undefined as T;
   }
   return response.json() as Promise<T>;
+}
+
+async function fetchSpeech(path: string): Promise<Blob | null> {
+  const response = await send(path);
+  return response.status === 204 ? null : response.blob();
+}
+
+/** A spoken turn, with a face crop in video mode. */
+export interface Recording {
+  audio: Blob;
+  face?: Blob | null;
+}
+
+export interface Calibration {
+  calibrated: boolean;
+  face_calibrated: boolean;
+}
+
+function recordingForm({ audio, face }: Recording): FormData {
+  const form = new FormData();
+  form.append('audio_file', audio, 'turn.wav');
+  if (face) {
+    form.append('face_snapshot', face, 'face.jpg');
+  }
+  return form;
+}
+
+export interface CheckInAnswer {
+  choice?: number;
+  text?: string;
+  recording?: Recording;
 }
 
 export interface RegisterPayload {
@@ -87,8 +138,6 @@ export interface RegisterPayload {
   notifications_enabled?: boolean;
   quiet_start?: string;
   quiet_end?: string;
-  voice_analysis_enabled?: boolean;
-  preferred_mode?: string;
 }
 
 export const api = {
@@ -143,13 +192,81 @@ export const api = {
     });
   },
 
-  sendVoiceMessage(conversationId: string, audio: Blob, filename: string): Promise<ChatResponse> {
-    const form = new FormData();
-    form.append('audio_file', audio, filename);
+  sendVoiceMessage(conversationId: string, recording: Recording): Promise<ChatResponse> {
     return request<ChatResponse>(`/conversations/${conversationId}/voice`, {
       method: 'POST',
-      body: form,
+      body: recordingForm(recording),
     });
+  },
+
+  getReplySpeech(conversationId: string, messageId: string, index: number): Promise<Blob | null> {
+    return fetchSpeech(`/conversations/${conversationId}/messages/${messageId}/speech/${index}`);
+  },
+
+  getCalibration(): Promise<Calibration> {
+    return request<Calibration>('/users/voice-baseline');
+  },
+
+  saveCalibration(recording: Recording): Promise<Calibration> {
+    return request<Calibration>('/users/voice-baseline', { method: 'PUT', body: recordingForm(recording) });
+  },
+
+  startCheckIn(mode: SessionMode): Promise<CheckIn> {
+    return request<CheckIn>('/assessments', { method: 'POST', body: JSON.stringify({ mode }) });
+  },
+
+  answerCheckIn(checkIn: CheckIn, answer: CheckInAnswer): Promise<CheckIn> {
+    const form = answer.recording ? recordingForm(answer.recording) : new FormData();
+    form.append('step', checkIn.step);
+    if (answer.choice !== undefined) {
+      form.append('choice', String(answer.choice));
+    }
+    if (answer.text !== undefined) {
+      form.append('text', answer.text);
+    }
+    return request<CheckIn>(`/assessments/${checkIn.id}/answer`, { method: 'POST', body: form });
+  },
+
+  skipCheckIn(id: string): Promise<CheckIn> {
+    return request<CheckIn>(`/assessments/${id}/skip`, { method: 'POST' });
+  },
+
+  getCheckInSpeech(id: string, index: number): Promise<Blob | null> {
+    return fetchSpeech(`/assessments/${id}/speech/${index}`);
+  },
+
+  getCheckIns(): Promise<CheckInListItem[]> {
+    return request<CheckInListItem[]>('/assessments');
+  },
+
+  getCheckIn(id: string): Promise<CheckIn> {
+    return request<CheckIn>(`/assessments/${id}`);
+  },
+
+  /** Reads one face for the live display. Nothing is stored. */
+  readExpression(face: Blob): Promise<Record<string, number>> {
+    const form = new FormData();
+    form.append('face_snapshot', face, 'face.jpg');
+    return request<Record<string, number>>('/emotion/live', { method: 'POST', body: form });
+  },
+
+  saveCheckInPhoto(id: string, photo: Blob): Promise<void> {
+    const form = new FormData();
+    form.append('photo', photo, 'photo.jpg');
+    return request<void>(`/assessments/${id}/photo`, { method: 'PUT', body: form });
+  },
+
+  async getCheckInPhoto(id: string): Promise<Blob> {
+    return (await send(`/assessments/${id}/photo`)).blob();
+  },
+
+  deleteCheckInPhoto(id: string): Promise<void> {
+    return request<void>(`/assessments/${id}/photo`, { method: 'DELETE' });
+  },
+
+  getDoctors(focus: string[]): Promise<Doctor[]> {
+    const query = new URLSearchParams(focus.map((item) => ['focus', item]));
+    return request<Doctor[]>(`/doctors?${query}`);
   },
 
   getMemories(): Promise<Memory[]> {

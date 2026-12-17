@@ -1,6 +1,9 @@
 from datetime import datetime
-from typing import Optional
+from typing import Literal, Optional
 from pydantic import BaseModel, EmailStr
+
+# "hybrid" is what an account has until the user picks a mode.
+Mode = Literal["text", "voice", "video", "hybrid"]
 
 class UserPreferenceBase(BaseModel):
     notifications_enabled: bool = True
@@ -14,7 +17,7 @@ class UserPreferenceUpdate(BaseModel):
     quiet_start: Optional[str] = None
     quiet_end: Optional[str] = None
     voice_analysis_enabled: Optional[bool] = None
-    preferred_mode: Optional[str] = None
+    preferred_mode: Optional[Mode] = None
 
 class UserPreferenceResponse(UserPreferenceBase):
     user_id: str
@@ -32,8 +35,8 @@ class UserRegister(BaseModel):
     notifications_enabled: bool = True
     quiet_start: str = "22:00"
     quiet_end: str = "07:00"
-    voice_analysis_enabled: bool = True
-    preferred_mode: str = "hybrid"
+    voice_analysis_enabled: bool = False
+    preferred_mode: Literal["hybrid"] = "hybrid"
 
 class UserLogin(BaseModel):
     email: EmailStr

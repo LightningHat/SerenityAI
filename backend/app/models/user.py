@@ -24,6 +24,9 @@ class User(Base):
     notifications = relationship("Notification", back_populates="user", cascade="all, delete-orphan")
     wellbeing_entries = relationship("WellbeingEntry", back_populates="user", cascade="all, delete-orphan")
     interventions = relationship("Intervention", back_populates="user", cascade="all, delete-orphan")
+    voice_baseline = relationship("VoiceBaseline", back_populates="user", uselist=False, cascade="all, delete-orphan")
+    face_baseline = relationship("FaceBaseline", back_populates="user", uselist=False, cascade="all, delete-orphan")
+    assessments = relationship("Assessment", back_populates="user", cascade="all, delete-orphan")
 
 class UserPreference(Base):
     __tablename__ = "user_preferences"
@@ -33,7 +36,7 @@ class UserPreference(Base):
     quiet_start = Column(String(10), default="22:00", nullable=False)
     quiet_end = Column(String(10), default="07:00", nullable=False)
     voice_analysis_enabled = Column(Boolean, default=True, nullable=False)
-    preferred_mode = Column(String(20), default="hybrid", nullable=False) # text, voice, hybrid
+    preferred_mode = Column(String(20), default="hybrid", nullable=False) # text, voice, video; "hybrid" = not chosen yet
     updated_at = Column(DateTime(timezone=True), default=lambda: datetime.now(dt_timezone.utc), onupdate=lambda: datetime.now(dt_timezone.utc))
 
     user = relationship("User", back_populates="preferences")

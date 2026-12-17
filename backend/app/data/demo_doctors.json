@@ -1,0 +1,136 @@
+[
+  {
+    "id": "demo-1",
+    "name": "Dr. Ananya Demo",
+    "title": "Clinical Psychologist",
+    "specialties": [
+      "anxiety"
+    ],
+    "languages": [
+      "English",
+      "Hindi"
+    ],
+    "approach": "Structured, practical sessions for worry and panic.",
+    "email": "ananya.demo@example.com",
+    "phone": "+1 202-555-0110",
+    "is_demo": true
+  },
+  {
+    "id": "demo-2",
+    "name": "Dr. Rohan Sample",
+    "title": "Psychiatrist",
+    "specialties": [
+      "low_mood",
+      "anxiety"
+    ],
+    "languages": [
+      "English",
+      "Hindi",
+      "Marathi"
+    ],
+    "approach": "Medical assessment, and medication review where it is needed.",
+    "email": "rohan.sample@example.com",
+    "phone": "+1 202-555-0111",
+    "is_demo": true
+  },
+  {
+    "id": "demo-3",
+    "name": "Meera Placeholder",
+    "title": "Counselling Psychologist",
+    "specialties": [
+      "low_mood"
+    ],
+    "languages": [
+      "English",
+      "Tamil"
+    ],
+    "approach": "Gentle talking therapy for low mood and loss of motivation.",
+    "email": "meera.placeholder@example.com",
+    "phone": "+1 202-555-0112",
+    "is_demo": true
+  },
+  {
+    "id": "demo-4",
+    "name": "Dr. Kabir Example",
+    "title": "Clinical Psychologist",
+    "specialties": [
+      "low_mood",
+      "anxiety"
+    ],
+    "languages": [
+      "English",
+      "Bengali",
+      "Hindi"
+    ],
+    "approach": "Cognitive behavioural therapy for anxiety and low mood.",
+    "email": "kabir.example@example.com",
+    "phone": "+1 202-555-0113",
+    "is_demo": true
+  },
+  {
+    "id": "demo-5",
+    "name": "Sara Mockwell",
+    "title": "Licensed Counsellor",
+    "specialties": [
+      "general"
+    ],
+    "languages": [
+      "English"
+    ],
+    "approach": "Short-term support for work, study and relationship stress.",
+    "email": "sara.mockwell@example.com",
+    "phone": "+1 202-555-0114",
+    "is_demo": true
+  },
+  {
+    "id": "demo-6",
+    "name": "Dr. Imran Testwala",
+    "title": "Psychiatrist",
+    "specialties": [
+      "low_mood"
+    ],
+    "languages": [
+      "English",
+      "Urdu",
+      "Hindi"
+    ],
+    "approach": "Longer consultations for low mood that has lasted a while.",
+    "email": "imran.testwala@example.com",
+    "phone": "+1 202-555-0115",
+    "is_demo": true
+  },
+  {
+    "id": "demo-7",
+    "name": "Leela Fictional",
+    "title": "Sleep and Stress Therapist",
+    "specialties": [
+      "anxiety",
+      "general"
+    ],
+    "languages": [
+      "English",
+      "Malayalam"
+    ],
+    "approach": "Sleep routines, relaxation and stress management.",
+    "email": "leela.fictional@example.com",
+    "phone": "+1 202-555-0116",
+    "is_demo": true
+  },
+  {
+    "id": "demo-8",
+    "name": "Dr. Tara Specimen",
+    "title": "Family Therapist",
+    "specialties": [
+      "general"
+    ],
+    "languages": [
+      "English",
+      "Punjabi",
+      "Hindi"
+    ],
+    "approach": "Sessions for couples and families.",
+    "email": "tara.specimen@example.com",
+    "phone": "+1 202-555-0117",
+    "is_demo": true
+  }
+]

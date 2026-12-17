@@ -1,34 +1,27 @@
-import os
-import shutil
 import asyncio
 import logging
 from datetime import datetime, timezone, timedelta
 from typing import List, Optional
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, status, BackgroundTasks
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, status, BackgroundTasks
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 from sqlalchemy.orm import selectinload
 
 from backend.app.api.deps import get_db, get_current_user
-from backend.app.core.config import settings
 from backend.app.db.session import AsyncSessionLocal
 from backend.app.models.user import User
-from backend.app.models.conversation import Conversation, Message, EmotionAnalysis
+from backend.app.models.conversation import Conversation, Message
 from backend.app.models.memory import Memory
 from backend.app.models.event import Event, Notification
-from backend.app.models.wellbeing import WellbeingEntry
 from backend.app.schemas.conversation import (
     ConversationCreate,
     ConversationResponse,
     MessageCreate,
-    MessageResponse,
     ChatResponsePayload
 )
-from backend.app.services.emotion_service import emotion_service
-from backend.app.services.speech_service import speech_service
-from backend.app.services.llm_service import llm_service
+from backend.app.services.emotion_service import EmotionReading
 from backend.app.services.memory_service import memory_service
-from backend.app.services.safety_service import safety_service
+from backend.app.services.turn_service import reply_to, speech_response, understand_voice
 
 logger = logging.getLogger(__name__)
 
@@ -146,24 +139,61 @@ async def create_conversation(
     loaded_conv = (await db.execute(stmt)).scalar_one()
     return loaded_conv
 
+async def load_conversation(db: AsyncSession, user: User, conversation_id: str) -> Conversation:
+    stmt = (
+        select(Conversation)
+        .options(
+            selectinload(Conversation.messages).selectinload(Message.emotion_analysis)
+        )
+        .where(Conversation.id == conversation_id, Conversation.user_id == user.id)
+    )
+    conv = (await db.execute(stmt)).scalar_one_or_none()
+    if not conv:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    return conv
+
 @router.get("/{conversation_id}", response_model=ConversationResponse)
 async def get_conversation(
     conversation_id: str,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    stmt = (
-        select(Conversation)
-        .options(
-            selectinload(Conversation.messages).selectinload(Message.emotion_analysis)
+    return await load_conversation(db, current_user, conversation_id)
+
+async def send_turn(
+    db: AsyncSession,
+    user: User,
+    conversation: Conversation,
+    text: str,
+    background_tasks: BackgroundTasks,
+    reading: Optional[EmotionReading] = None,
+    spoken: bool = False,
+) -> ChatResponsePayload:
+    user_msg, asst_msg, is_crisis = await reply_to(db, user, conversation, text, reading, spoken)
+
+    # Extract memories & events without delaying the reply (skipped on crisis messages)
+    if not is_crisis:
+        background_tasks.add_task(
+            bg_extract_memories_and_events,
+            user_id=user.id,
+            message_id=user_msg.id,
+            text=text
         )
-        .where(Conversation.id == conversation_id, Conversation.user_id == current_user.id)
+
+    # Eagerly load relationships on messages for Pydantic serialization
+    loaded = (await db.execute(
+        select(Message)
+        .options(selectinload(Message.emotion_analysis))
+        .where(Message.id.in_([user_msg.id, asst_msg.id]))
+        .execution_options(populate_existing=True)
+    )).scalars().all()
+    by_id = {message.id: message for message in loaded}
+    return ChatResponsePayload(
+        user_message=by_id[user_msg.id],
+        assistant_message=by_id[asst_msg.id],
+        detected_emotion=reading.emotion if reading else None,
+        is_crisis=is_crisis,
     )
-    result = await db.execute(stmt)
-    conv = result.scalar_one_or_none()
-    if not conv:
-        raise HTTPException(status_code=404, detail="Conversation not found")
-    return conv
 
 @router.post("/{conversation_id}/messages", response_model=ChatResponsePayload)
 async def send_text_message(
@@ -173,237 +203,40 @@ async def send_text_message(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    stmt = select(Conversation).options(
-        selectinload(Conversation.messages).selectinload(Message.emotion_analysis)
-    ).where(Conversation.id == conversation_id, Conversation.user_id == current_user.id)
-    result = await db.execute(stmt)
-    conv = result.scalar_one_or_none()
-    if not conv:
-        raise HTTPException(status_code=404, detail="Conversation not found")
-
-    # 1. Save user message
-    user_msg = Message(
-        conversation_id=conversation_id,
-        sender="user",
-        text=message_in.text
-    )
-    db.add(user_msg)
-    await db.flush()
-
-    # 2. Check safety / crisis guardrail
-    is_crisis, crisis_reply = safety_service.check_crisis(message_in.text)
-
-    # 3. Retrieve user memories for context injection
-    mem_stmt = select(Memory).where(Memory.user_id == current_user.id)
-    memories_list = (await db.execute(mem_stmt)).scalars().all()
-    relevant_memories = memory_service.retrieve_relevant_memories(message_in.text, memories_list)
-
-    # 4. Format recent history
-    recent_history = [
-        {"sender": m.sender, "text": m.text} for m in conv.messages[-6:]
-    ]
-
-    # 5. Generate LLM response in worker thread to prevent event-loop blocking
-    if is_crisis:
-        ai_reply_text = crisis_reply
-    else:
-        ai_reply_text = await asyncio.to_thread(
-            llm_service.generate_reply,
-            user_message=message_in.text,
-            detected_emotion=None,
-            recent_messages=recent_history,
-            memories=relevant_memories,
-            user_name=current_user.name
-        )
-
-    # 6. Save assistant message
-    asst_msg = Message(
-        conversation_id=conversation_id,
-        sender="assistant",
-        text=ai_reply_text
-    )
-    db.add(asst_msg)
-    await db.flush()
-
-    # 7. Extract memories & events in background task (skip on crisis messages)
-    if not is_crisis:
-        background_tasks.add_task(
-            bg_extract_memories_and_events,
-            user_id=current_user.id,
-            message_id=user_msg.id,
-            text=message_in.text
-        )
-
-    # Update conversation title if first message
-    if len(conv.messages) <= 1:
-        conv.title = message_in.text[:35] + ("..." if len(message_in.text) > 35 else "")
-
-    await db.commit()
-
-    # Eagerly load relationships on messages for Pydantic serialization
-    user_msg_loaded = (await db.execute(
-        select(Message).options(selectinload(Message.emotion_analysis)).where(Message.id == user_msg.id)
-    )).scalar_one()
-
-    asst_msg_loaded = (await db.execute(
-        select(Message).options(selectinload(Message.emotion_analysis)).where(Message.id == asst_msg.id)
-    )).scalar_one()
-
-    return ChatResponsePayload(
-        user_message=user_msg_loaded,
-        assistant_message=asst_msg_loaded,
-        detected_emotion=None,
-        extracted_memories_count=0,
-        extracted_events_count=0
-    )
+    conv = await load_conversation(db, current_user, conversation_id)
+    return await send_turn(db, current_user, conv, message_in.text, background_tasks)
 
 @router.post("/{conversation_id}/voice", response_model=ChatResponsePayload)
 async def send_voice_message(
     conversation_id: str,
     background_tasks: BackgroundTasks,
     audio_file: UploadFile = File(...),
+    face_snapshot: Optional[UploadFile] = File(None),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    stmt = select(Conversation).options(
-        selectinload(Conversation.messages).selectinload(Message.emotion_analysis)
-    ).where(Conversation.id == conversation_id, Conversation.user_id == current_user.id)
-    result = await db.execute(stmt)
-    conv = result.scalar_one_or_none()
-    if not conv:
-        raise HTTPException(status_code=404, detail="Conversation not found")
+    conv = await load_conversation(db, current_user, conversation_id)
+    text, reading = await understand_voice(db, current_user, audio_file, face_snapshot)
+    return await send_turn(db, current_user, conv, text, background_tasks, reading, spoken=True)
 
-    os.makedirs(settings.AUDIO_UPLOAD_DIR, exist_ok=True)
-    original_ext = os.path.splitext(audio_file.filename or "")[1].lower()
-    if not original_ext or original_ext not in [".webm", ".wav", ".mp4", ".m4a", ".ogg", ".mp3"]:
-        original_ext = ".webm"
-    temp_filename = f"{settings.AUDIO_UPLOAD_DIR}/voice_{current_user.id}_{int(datetime.now().timestamp() * 1000)}{original_ext}"
-
-    try:
-        with open(temp_filename, "wb") as buffer:
-            shutil.copyfileobj(audio_file.file, buffer)
-
-        # Quick validation: fail fast if audio file is empty or too short
-        if os.path.getsize(temp_filename) < 1000:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="The recorded audio was too short or empty. Please speak for at least 1-2 seconds."
-            )
-
-        pref_stmt = select(User).options(selectinload(User.preferences)).where(User.id == current_user.id)
-        user_with_pref = (await db.execute(pref_stmt)).scalar_one()
-        voice_analysis_enabled = user_with_pref.preferences.voice_analysis_enabled if user_with_pref.preferences else True
-
-        # Run transcription and acoustic emotion inference concurrently in worker threads
-        transcribe_task = asyncio.to_thread(speech_service.transcribe_audio, temp_filename)
-        if voice_analysis_enabled:
-            emotion_task = asyncio.to_thread(emotion_service.predict_emotion, temp_filename)
-            user_text, (detected_emotion, probabilities) = await asyncio.gather(transcribe_task, emotion_task)
-        else:
-            user_text = await transcribe_task
-            detected_emotion, probabilities = "neutral", {"neutral": 1.0}
-
-        if not user_text or not user_text.strip():
-            user_text = "[Voice recording]"
-
-        # 3. Save User Message & Emotion Analysis
-        user_msg = Message(
-            conversation_id=conversation_id,
-            sender="user",
-            text=user_text,
-            audio_url=temp_filename
+@router.get("/{conversation_id}/messages/{message_id}/speech/{index}")
+async def get_message_speech(
+    conversation_id: str,
+    message_id: str,
+    index: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    message = (await db.execute(
+        select(Message)
+        .join(Conversation, Conversation.id == Message.conversation_id)
+        .where(
+            Message.id == message_id,
+            Message.sender == "assistant",
+            Conversation.id == conversation_id,
+            Conversation.user_id == current_user.id,
         )
-        db.add(user_msg)
-        await db.flush()
-
-        if voice_analysis_enabled:
-            emotion_rec = EmotionAnalysis(
-                message_id=user_msg.id,
-                emotion=detected_emotion,
-                probabilities_json=probabilities,
-                model_version=emotion_service.model_version
-            )
-            db.add(emotion_rec)
-
-            # Record wellbeing entry
-            wellbeing = WellbeingEntry(
-                user_id=current_user.id,
-                mood=detected_emotion,
-                stress=8 if detected_emotion in ["fearful", "angry", "sad"] else (2 if detected_emotion in ["happy", "calm"] else 5),
-                emotion_summary={detected_emotion: 1},
-                source="voice_conversation"
-            )
-            db.add(wellbeing)
-
-        # 4. Safety / Crisis check
-        is_crisis, crisis_reply = safety_service.check_crisis(user_text)
-
-        # 5. Context assembly & Memories retrieval
-        mem_stmt = select(Memory).where(Memory.user_id == current_user.id)
-        memories_list = (await db.execute(mem_stmt)).scalars().all()
-        relevant_memories = memory_service.retrieve_relevant_memories(user_text, memories_list)
-
-        recent_history = [
-            {"sender": m.sender, "text": m.text} for m in conv.messages[-6:]
-        ]
-
-        # 6. Generate LLM response in worker thread
-        if is_crisis:
-            ai_reply_text = crisis_reply
-        else:
-            ai_reply_text = await asyncio.to_thread(
-                llm_service.generate_reply,
-                user_message=user_text,
-                detected_emotion=detected_emotion,
-                probabilities=probabilities,
-                recent_messages=recent_history,
-                memories=relevant_memories,
-                user_name=current_user.name
-            )
-
-        # 7. Save Assistant message
-        asst_msg = Message(
-            conversation_id=conversation_id,
-            sender="assistant",
-            text=ai_reply_text
-        )
-        db.add(asst_msg)
-        await db.flush()
-
-        # 8. Queue background memory & event extraction (non-blocking)
-        if not is_crisis and user_text != "[Voice recording]":
-            background_tasks.add_task(
-                bg_extract_memories_and_events,
-                user_id=current_user.id,
-                message_id=user_msg.id,
-                text=user_text
-            )
-
-        if len(conv.messages) <= 1:
-            conv.title = user_text[:35] + ("..." if len(user_text) > 35 else "")
-
-        await db.commit()
-
-        # Fetch messages with eager loading for Pydantic serialization
-        user_msg_loaded = (await db.execute(
-            select(Message).options(selectinload(Message.emotion_analysis)).where(Message.id == user_msg.id)
-        )).scalar_one()
-
-        asst_msg_loaded = (await db.execute(
-            select(Message).options(selectinload(Message.emotion_analysis)).where(Message.id == asst_msg.id)
-        )).scalar_one()
-
-        return ChatResponsePayload(
-            user_message=user_msg_loaded,
-            assistant_message=asst_msg_loaded,
-            detected_emotion=detected_emotion,
-            extracted_memories_count=0,
-            extracted_events_count=0
-        )
-    finally:
-        # Clean up audio file after processing to protect user privacy
-        if os.path.exists(temp_filename):
-            try:
-                os.remove(temp_filename)
-            except Exception:
-                pass
+    )).scalar_one_or_none()
+    if not message:
+        raise HTTPException(status_code=404, detail="Message not found")
+    return await speech_response(message.text, index)

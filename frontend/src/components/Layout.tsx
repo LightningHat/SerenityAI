@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import {
   BarChart3,
   BookOpen,
+  ClipboardList,
   Leaf,
   LogOut,
   MessageCircle,
@@ -20,6 +21,7 @@ interface LayoutProps {
 
 const NAV_ITEMS: Array<{ id: View; label: string; icon: LucideIcon }> = [
   { id: 'chat', label: 'Chat', icon: MessageCircle },
+  { id: 'reports', label: 'Reports', icon: ClipboardList },
   { id: 'insights', label: 'Insights', icon: BarChart3 },
   { id: 'memory', label: 'Memory', icon: BookOpen },
   { id: 'settings', label: 'Settings', icon: SettingsIcon },

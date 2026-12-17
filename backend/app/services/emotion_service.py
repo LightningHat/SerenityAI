@@ -1,120 +1,132 @@
-import os
 import logging
-from typing import Dict, Tuple, Any
-import numpy as np
-import pandas as pd
+import os
+from dataclasses import dataclass, field
+from typing import Dict, Optional
+
 import joblib
-import librosa
+import numpy as np
+
 from backend.app.core.config import settings
+from backend.app.ml import face_model
+from backend.app.ml.voice_features import SAMPLE_RATE, NotEnoughSpeech, load_audio
+from backend.app.ml.voice_model import MODEL_VERSION, make_baseline, predict
 
 logger = logging.getLogger(__name__)
 
+UNCLEAR = "unclear"
+# Below the cut-off but well ahead of chance (0.2): shown as "maybe", never stored or passed on.
+LEANING_CUTOFF = 0.4
+
+
+@dataclass
+class EmotionReading:
+    """One emotion estimate. `emotion` is "unclear" unless the model was confident."""
+    emotion: str = UNCLEAR
+    confidence: float = 0.0
+    probabilities: Dict[str, float] = field(default_factory=dict)
+    model_version: str = MODEL_VERSION
+
+    @property
+    def is_clear(self) -> bool:
+        return self.emotion != UNCLEAR
+
+    @property
+    def leaning(self) -> Optional[str]:
+        """The likeliest emotion when the model is not confident enough to name one."""
+        if self.is_clear or self.confidence < LEANING_CUTOFF:
+            return None
+        return max(self.probabilities, key=self.probabilities.get)
+
+
+def to_reading(probabilities: Dict[str, float], model_version: str = MODEL_VERSION) -> EmotionReading:
+    emotion, confidence = max(probabilities.items(), key=lambda item: item[1])
+    return EmotionReading(
+        emotion=emotion if confidence >= settings.EMOTION_CUTOFF else UNCLEAR,
+        confidence=round(confidence, 4),
+        probabilities={label: round(p, 4) for label, p in probabilities.items()},
+        model_version=model_version,
+    )
+
+
 class EmotionService:
+    """Estimates emotion from the voice, and the face in video mode, on this machine.
+
+    Nothing is sent to an outside service here.
+    """
+
     def __init__(self):
-        self.sample_rate = 16000
-        self.model_version = "RandomForest_v1.0"
-        self.model = None
-        self.encoder = None
-        self._load_models()
-
-    def _load_models(self):
+        self.model_version = MODEL_VERSION
+        self.bundle: Optional[dict] = None
         try:
-            if os.path.exists(settings.MODEL_PATH) and os.path.exists(settings.ENCODER_PATH):
-                self.model = joblib.load(settings.MODEL_PATH)
-                self.encoder = joblib.load(settings.ENCODER_PATH)
-                logger.info("Emotion model and label encoder successfully loaded.")
+            if os.path.exists(settings.VOICE_MODEL_PATH):
+                bundle = joblib.load(settings.VOICE_MODEL_PATH)
+                if bundle["version"] != MODEL_VERSION:
+                    raise ValueError(f"expected {MODEL_VERSION}, found {bundle['version']}")
+                self.bundle = bundle
             else:
-                logger.warning(f"Emotion model files not found at {settings.MODEL_PATH}")
+                logger.error("Voice emotion model not found at %s; readings will be 'unclear'.", settings.VOICE_MODEL_PATH)
         except Exception as e:
-            logger.error(f"Error loading emotion model: {e}")
+            logger.error("Could not load the voice emotion model: %s", e)
 
-    def extract_features(self, file_path: str) -> Dict[str, float]:
-        """Extracts acoustic features (Pitch, RMS Energy, Speaking Rate, 13 MFCCs) identical to baseline."""
+        self.face_session = None
         try:
-            audio, sr = librosa.load(file_path, sr=self.sample_rate)
-            features = {}
+            import onnxruntime
 
-            # 0. Loudness calibration: the acoustic model was trained on clips whose
-            # median RMS energy is ~0.005. Browser microphones and TTS vary widely in
-            # gain, and raw loudness otherwise dominates the prediction (every loud
-            # clip drifts toward "angry"). Scale toward the training distribution
-            # while limiting gain so quiet noise is not amplified into speech.
-            if audio.size:
-                rms = librosa.feature.rms(y=audio)[0]
-                mean_rms = float(np.mean(rms))
-                peak = float(np.max(np.abs(audio)))
-                if mean_rms > 1e-4 and peak > 1e-4:
-                    gain = 0.005 / mean_rms
-                    gain = max(0.05, min(20.0, gain))
-                    gain = min(gain, 0.99 / peak)
-                    audio = audio * gain
-
-            # 1. Pitch Features
-            pitches, magnitudes = librosa.piptrack(y=audio, sr=sr, fmin=50, fmax=300)
-            pitch_values = []
-            for i in range(pitches.shape[1]):
-                index = magnitudes[:, i].argmax()
-                pitch = pitches[index, i]
-                if pitch > 0:
-                    pitch_values.append(pitch)
-
-            if len(pitch_values) > 0:
-                features["pitch_mean"] = float(np.mean(pitch_values))
-                features["pitch_std"] = float(np.std(pitch_values))
-                features["pitch_range"] = float(np.max(pitch_values) - np.min(pitch_values))
-            else:
-                features["pitch_mean"] = 0.0
-                features["pitch_std"] = 0.0
-                features["pitch_range"] = 0.0
-
-            # 2. Energy Features
-            rms = librosa.feature.rms(y=audio)[0]
-            features["energy_mean"] = float(np.mean(rms))
-            features["energy_std"] = float(np.std(rms))
-
-            # 3. Speaking Rate Approximation
-            onset_frames = librosa.onset.onset_detect(y=audio, sr=sr)
-            duration = librosa.get_duration(y=audio, sr=sr)
-            if duration > 0:
-                features["speaking_rate"] = float(len(onset_frames) / duration)
-            else:
-                features["speaking_rate"] = 0.0
-
-            # 4. MFCC Features
-            mfccs = librosa.feature.mfcc(y=audio, sr=sr, n_mfcc=13)
-            for i in range(13):
-                features[f"mfcc_{i+1}"] = float(np.mean(mfccs[i]))
-
-            return features
+            self.face_session = onnxruntime.InferenceSession(
+                settings.FACE_MODEL_PATH, providers=["CPUExecutionProvider"]
+            )
         except Exception as e:
-            logger.error(f"Error extracting features from {file_path}: {e}")
-            raise e
+            logger.error("Could not load the face emotion model; video sessions will use voice only: %s", e)
 
-    def predict_emotion(self, file_path: str) -> Tuple[str, Dict[str, float]]:
-        """
-        Runs inference on the audio file.
-        Returns:
-            top_emotion: str (e.g. 'calm', 'happy', 'sad', 'angry', 'fearful', 'neutral')
-            probabilities: Dict[str, float] (confidence scores normalized 0-1)
-        """
-        if self.model is None or self.encoder is None:
-            # Fallback if model not loaded
-            return "neutral", {"neutral": 1.0}
-
+    def warm_up(self) -> None:
+        """Runs the feature code once so the first real recording is not slow."""
         try:
-            features = self.extract_features(file_path)
-            X = pd.DataFrame([features])
-            prediction = self.model.predict(X)
-            top_emotion = self.encoder.inverse_transform(prediction)[0]
-            
-            probabilities = self.model.predict_proba(X)[0]
-            prob_dict = {
-                str(label): float(round(prob, 4))
-                for label, prob in zip(self.encoder.classes_, probabilities)
-            }
-            return str(top_emotion), prob_dict
+            t = np.arange(SAMPLE_RATE * 2) / SAMPLE_RATE
+            make_baseline(0.1 * np.sin(2 * np.pi * 150 * t) * (0.6 + 0.4 * np.sin(2 * np.pi * 4 * t)))
         except Exception as e:
-            logger.error(f"Emotion prediction failed: {e}")
-            return "neutral", {"neutral": 1.0}
+            logger.warning("Voice analysis warm-up failed: %s", e)
+
+    def calibrate(self, file_path: str) -> Dict[str, float]:
+        """Measures a speaker's neutral voice. Raises NotEnoughSpeech if the clip is unusable."""
+        return make_baseline(load_audio(file_path))
+
+    def voice_probabilities(self, file_path: str, baseline: Optional[Dict[str, float]]) -> Dict[str, float]:
+        """Probability per emotion, or an empty dict when there is nothing reliable to say."""
+        if self.bundle is None or not baseline:
+            return {}
+        try:
+            return predict(self.bundle, load_audio(file_path), baseline)
+        except NotEnoughSpeech:
+            return {}
+        except Exception as e:
+            logger.error("Voice emotion prediction failed: %s", e)
+            return {}
+
+    def face_scores(self, face: np.ndarray) -> Optional[Dict[str, float]]:
+        if self.face_session is None:
+            return None
+        try:
+            return face_model.face_scores(self.face_session, face)
+        except Exception as e:
+            logger.error("Face emotion prediction failed: %s", e)
+            return None
+
+    def read(
+        self,
+        file_path: str,
+        baseline: Optional[Dict[str, float]],
+        face: Optional[np.ndarray] = None,
+        resting_face: Optional[Dict[str, float]] = None,
+    ) -> EmotionReading:
+        """Reads one turn. A face only refines a voice reading; it is never used alone."""
+        voice = self.voice_probabilities(file_path, baseline)
+        if not voice:
+            return EmotionReading()
+        scores = self.face_scores(face) if face is not None else None
+        if scores is None:
+            return to_reading(voice)
+        combined = face_model.combine(voice, face_model.face_probabilities(scores, resting_face))
+        return to_reading(combined, f"{MODEL_VERSION}+{face_model.MODEL_VERSION}")
+
 
 emotion_service = EmotionService()

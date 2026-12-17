@@ -44,5 +44,6 @@ class ChatResponsePayload(BaseModel):
     user_message: MessageResponse
     assistant_message: MessageResponse
     detected_emotion: Optional[str] = None
+    is_crisis: bool = False
     extracted_memories_count: int = 0
     extracted_events_count: int = 0

@@ -1,6 +1,6 @@
-import os
+import json
 import logging
-from typing import List, Dict, Optional, Any
+from typing import List, Dict, Optional, Tuple
 from groq import Groq
 from backend.app.core.config import settings
 from backend.app.services.safety_service import safety_service
@@ -11,7 +11,7 @@ SERENITY_SYSTEM_PROMPT = """You are Serenity, an empathetic, thoughtful, and gro
 
 Your core traits:
 1. Warm, attentive, and supportive without being overly verbose or artificial.
-2. Emotionally attuned: You receive non-clinical cues about the user's emotional tone (e.g. calm, stressed, sad, happy, anxious). Acknowledge feelings naturally without diagnosing or claiming clinical certainty.
+2. Emotionally attuned: You sometimes receive an automatic estimate of the user's emotional tone. It is often wrong, so trust their words over it, never state it as fact, and never diagnose.
 3. Attentive to life context: You remember meaningful facts, goals, preferences, and events the user has shared.
 4. Grounded & Safe: You are a peer companion, NOT a therapist, doctor, or emergency service. Never offer medical advice or diagnostic conclusions.
 5. Natural conversationalist: Keep responses conversational, concise (2-4 sentences usually, unless the user asks for more), and invite natural reflection without bombarding them with questions.
@@ -30,10 +30,11 @@ class LLMService:
         self,
         user_message: str,
         detected_emotion: Optional[str] = None,
-        probabilities: Optional[Dict[str, float]] = None,
         recent_messages: Optional[List[Dict[str, str]]] = None,
         memories: Optional[List[str]] = None,
         user_name: Optional[str] = None,
+        check_in: Optional[str] = None,
+        spoken: bool = False,
     ) -> str:
         # 1. Safety check
         is_crisis, crisis_reply = safety_service.check_crisis(user_message)
@@ -45,12 +46,17 @@ class LLMService:
         if user_name:
             context_parts.append(f"User's name: {user_name}")
 
-        if detected_emotion and detected_emotion != "unknown":
-            emotion_cue = f"Acoustic affect signal: The user's vocal tone suggests they may be feeling '{detected_emotion}'."
-            if probabilities and detected_emotion in probabilities:
-                confidence = probabilities[detected_emotion]
-                emotion_cue += f" (Relative confidence: {int(confidence * 100)}%)"
-            context_parts.append(emotion_cue)
+        if detected_emotion:
+            context_parts.append(f"Automatic estimate of how the user sounded just now: {detected_emotion}.")
+
+        if check_in:
+            context_parts.append(f"Summary of the user's recent check-in: {check_in}")
+
+        if spoken:
+            context_parts.append(
+                "Your reply will be spoken aloud. Use one to three short sentences of plain speech, "
+                "with no lists, markdown, emoji or square brackets."
+            )
 
         if memories and len(memories) > 0:
             context_parts.append("Relevant memories about the user:\n" + "\n".join(f"- {m}" for m in memories))
@@ -67,31 +73,84 @@ class LLMService:
         # Ensure latest message is appended
         formatted_messages.append({"role": "user", "content": user_message})
 
-        if not self.client:
-            logger.warning("Groq API key is not configured; using offline reflective fallback.")
-            return self._offline_reply(detected_emotion)
+        return self._complete(formatted_messages) or self._offline_reply(detected_emotion)
 
-        try:
-            completion = self.client.chat.completions.create(
-                model=settings.GROQ_MODEL,
-                messages=formatted_messages,
-                temperature=0.7,
-                max_tokens=250,
-            )
-            return completion.choices[0].message.content.strip()
-        except Exception as e:
-            logger.warning(f"Failed with primary model {settings.GROQ_MODEL}: {e}. Retrying fallback...")
+    def _complete(self, messages: List[Dict[str, str]], json_mode: bool = False) -> Optional[str]:
+        """Asks the main model, then the fallback. Returns None if neither gives any text."""
+        if not self.client:
+            logger.warning("Groq API key is not configured; using offline wording.")
+            return None
+        for model in (settings.GROQ_MODEL, settings.GROQ_FALLBACK_MODEL):
+            options = {}
+            if "gpt-oss" in model:
+                # These models spend tokens on hidden reasoning, which can use up a
+                # short limit before any reply is written.
+                options["reasoning_effort"] = "low"
+            if json_mode:
+                options["response_format"] = {"type": "json_object"}
             try:
                 completion = self.client.chat.completions.create(
-                    model=settings.GROQ_FALLBACK_MODEL,
-                    messages=formatted_messages,
-                    temperature=0.7,
-                    max_tokens=250,
+                    model=model,
+                    messages=messages,
+                    temperature=0.4 if json_mode else 0.7,
+                    max_tokens=700,
+                    **options,
                 )
-                return completion.choices[0].message.content.strip()
-            except Exception as e2:
-                logger.error(f"LLM generation failed: {e2}")
-                return self._offline_reply(detected_emotion)
+                text = (completion.choices[0].message.content or "").strip()
+                if text:
+                    return text
+                logger.warning(f"Model {model} returned an empty reply.")
+            except Exception as e:
+                logger.warning(f"Model {model} failed: {e}")
+        return None
+
+    def react(
+        self, question: str, answer: str, detected_emotion: Optional[str] = None, may_follow_up: bool = True
+    ) -> Tuple[Optional[str], Optional[str]]:
+        """What to say back to a check-in answer, and one follow-up question if it needs one."""
+        if not self.client:
+            vague = may_follow_up and len(answer.split()) < 6
+            return None, "Could you tell me a little more about that?" if vague else None
+        tone = (
+            f"Private hint: a rough guess is that they sounded {detected_emotion}. It is often wrong, so never "
+            "mention it or describe anyone with it." if detected_emotion else ""
+        )
+        follow_up_rule = (
+            "Also decide whether the answer needs one short follow-up question, because it is vague, brushes over "
+            "something that sounds important, or does not match how the person sounded. "
+            if may_follow_up else "Do not ask anything: follow_up must be null. "
+        )
+        raw = self._complete([
+            {"role": "system", "content": (
+                "You are Serenity, a warm companion holding a gentle wellbeing check-in. Write a reaction: one "
+                "plain spoken sentence under 18 words, the way a kind friend would answer. Refer to what they said, "
+                "using only their words, not guesses about how they feel. It must not contain a question. " + follow_up_rule +
+                "Never diagnose, advise, promise anything or ask about self-harm methods. "
+                'Reply as JSON: {"reaction": "...", "follow_up": "one warm question under 25 words" or null}.'
+            )},
+            {"role": "user", "content": f"Question: {question}\nAnswer: {answer}\n{tone}"},
+        ], json_mode=True)
+        try:
+            parsed = json.loads(raw or "{}")
+            reaction, follow_up = parsed.get("reaction"), parsed.get("follow_up")
+        except (json.JSONDecodeError, AttributeError):
+            return None, None
+        # A reaction that asks something would leave two questions on screen.
+        usable = isinstance(reaction, str) and reaction.strip() and "?" not in reaction and len(reaction) <= 180
+        asks = may_follow_up and isinstance(follow_up, str) and follow_up.strip()
+        return reaction.strip() if usable else None, follow_up.strip()[:300] if asks else None
+
+    def summarize_check_in(self, answers: List[Dict], band: str) -> Optional[str]:
+        """Two or three plain sentences reflecting what the user said."""
+        transcript = "\n".join(f"Q: {a['question']}\nA: {a['answer']}" for a in answers)
+        return self._complete([
+            {"role": "system", "content": (
+                "Summarise this wellbeing check-in for the person who took it, in two or three warm, plain "
+                "sentences addressed to 'you'. Use only what they said. Do not diagnose, name a disorder, "
+                "mention scores, give advice or use markdown."
+            )},
+            {"role": "user", "content": f"{transcript}\n\nOverall level of difficulty reported: {band}"},
+        ])
 
     @staticmethod
     def _offline_reply(detected_emotion: Optional[str] = None) -> str:

@@ -18,7 +18,6 @@ export function AuthPage() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [voiceConsent, setVoiceConsent] = useState(true);
   const [understood, setUnderstood] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -60,8 +59,6 @@ export function AuthPage() {
           notifications_enabled: true,
           quiet_start: '22:00',
           quiet_end: '07:00',
-          voice_analysis_enabled: voiceConsent,
-          preferred_mode: 'hybrid',
         });
       }
     } catch (err) {
@@ -165,14 +162,6 @@ export function AuthPage() {
                   I understand Serenity is a wellbeing companion, not a therapist, doctor, or emergency
                   service.
                 </span>
-              </label>
-              <label className="checkbox-row">
-                <input
-                  type="checkbox"
-                  checked={voiceConsent}
-                  onChange={(event) => setVoiceConsent(event.target.checked)}
-                />
-                <span>Analyse the tone of my voice notes to offer more attentive support (optional).</span>
               </label>
             </div>
           )}

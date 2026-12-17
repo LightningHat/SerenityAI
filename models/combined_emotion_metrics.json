@@ -1,0 +1,199 @@
+{
+  "dataset": "RAVDESS speech videos (acted clips)",
+  "actors": 8,
+  "face_weight": 0.35,
+  "studio_microphone": {
+    "voice": [
+      {
+        "cutoff": 0.0,
+        "answered": 1.0,
+        "accuracy": 0.714
+      },
+      {
+        "cutoff": 0.5,
+        "answered": 0.768,
+        "accuracy": 0.787
+      },
+      {
+        "cutoff": 0.6,
+        "answered": 0.604,
+        "accuracy": 0.847
+      },
+      {
+        "cutoff": 0.7,
+        "answered": 0.405,
+        "accuracy": 0.919
+      }
+    ],
+    "face": [
+      {
+        "cutoff": 0.0,
+        "answered": 1.0,
+        "accuracy": 0.576
+      },
+      {
+        "cutoff": 0.5,
+        "answered": 0.78,
+        "accuracy": 0.656
+      },
+      {
+        "cutoff": 0.6,
+        "answered": 0.659,
+        "accuracy": 0.689
+      },
+      {
+        "cutoff": 0.7,
+        "answered": 0.55,
+        "accuracy": 0.728
+      }
+    ],
+    "combined_held_out_weight": [
+      {
+        "cutoff": 0.0,
+        "answered": 1.0,
+        "accuracy": 0.802
+      },
+      {
+        "cutoff": 0.5,
+        "answered": 0.68,
+        "accuracy": 0.914
+      },
+      {
+        "cutoff": 0.6,
+        "answered": 0.414,
+        "accuracy": 0.967
+      },
+      {
+        "cutoff": 0.7,
+        "answered": 0.211,
+        "accuracy": 0.989
+      }
+    ],
+    "combined_app_weight": [
+      {
+        "cutoff": 0.0,
+        "answered": 1.0,
+        "accuracy": 0.813
+      },
+      {
+        "cutoff": 0.5,
+        "answered": 0.651,
+        "accuracy": 0.93
+      },
+      {
+        "cutoff": 0.6,
+        "answered": 0.379,
+        "accuracy": 0.975
+      },
+      {
+        "cutoff": 0.7,
+        "answered": 0.211,
+        "accuracy": 0.986
+      }
+    ],
+    "combined_recall": {
+      "angry": 0.9,
+      "fearful": 0.74,
+      "happy": 0.85,
+      "neutral": 0.96,
+      "sad": 0.57
+    }
+  },
+  "simulated_microphones": {
+    "voice": [
+      {
+        "cutoff": 0.0,
+        "answered": 1.0,
+        "accuracy": 0.679
+      },
+      {
+        "cutoff": 0.5,
+        "answered": 0.778,
+        "accuracy": 0.765
+      },
+      {
+        "cutoff": 0.6,
+        "answered": 0.607,
+        "accuracy": 0.814
+      },
+      {
+        "cutoff": 0.7,
+        "answered": 0.414,
+        "accuracy": 0.863
+      }
+    ],
+    "face": [
+      {
+        "cutoff": 0.0,
+        "answered": 1.0,
+        "accuracy": 0.576
+      },
+      {
+        "cutoff": 0.5,
+        "answered": 0.78,
+        "accuracy": 0.656
+      },
+      {
+        "cutoff": 0.6,
+        "answered": 0.659,
+        "accuracy": 0.689
+      },
+      {
+        "cutoff": 0.7,
+        "answered": 0.55,
+        "accuracy": 0.728
+      }
+    ],
+    "combined_held_out_weight": [
+      {
+        "cutoff": 0.0,
+        "answered": 1.0,
+        "accuracy": 0.801
+      },
+      {
+        "cutoff": 0.5,
+        "answered": 0.647,
+        "accuracy": 0.884
+      },
+      {
+        "cutoff": 0.6,
+        "answered": 0.379,
+        "accuracy": 0.943
+      },
+      {
+        "cutoff": 0.7,
+        "answered": 0.207,
+        "accuracy": 0.978
+      }
+    ],
+    "combined_app_weight": [
+      {
+        "cutoff": 0.0,
+        "answered": 1.0,
+        "accuracy": 0.804
+      },
+      {
+        "cutoff": 0.5,
+        "answered": 0.657,
+        "accuracy": 0.88
+      },
+      {
+        "cutoff": 0.6,
+        "answered": 0.384,
+        "accuracy": 0.946
+      },
+      {
+        "cutoff": 0.7,
+        "answered": 0.208,
+        "accuracy": 0.977
+      }
+    ],
+    "combined_recall": {
+      "angry": 0.91,
+      "fearful": 0.78,
+      "happy": 0.86,
+      "neutral": 0.98,
+      "sad": 0.46
+    }
+  }
+}

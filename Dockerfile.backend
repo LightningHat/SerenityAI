@@ -16,6 +16,11 @@ RUN pip install --no-cache-dir python-multipart
 COPY . .
 RUN mkdir -p /app/uploads /app/models
 
+# Compile the audio code now. Two processes compiling it at the same time can
+# damage the saved copy, which then crashes every later start.
+RUN PYTHONPATH=backend DATABASE_URL=postgresql+asyncpg://unused SECRET_KEY=build-time-only-not-used-at-run-time \
+    python -c "from app.services.emotion_service import emotion_service as e; e.warm_up()"
+
 EXPOSE 8000
 
 CMD ["sh", "-c", "uvicorn backend.app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]

@@ -7,7 +7,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
       POSTGRES_DB: serenity
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -21,7 +21,7 @@ services:
       context: .
       dockerfile: Dockerfile.backend
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     environment:
       - GROQ_API_KEY=${GROQ_API_KEY}
       - SECRET_KEY=${SECRET_KEY:-serenity_super_secret_jwt_key_2026_change_in_production}
@@ -45,6 +45,17 @@ services:
     depends_on:
       - backend
     restart: unless-stopped
+
+  # Public HTTPS URL for sharing the demo. Starts only with:
+  #   docker compose --profile public up -d
+  # Then get the URL with:  docker compose logs tunnel
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    command: tunnel --no-autoupdate --url http://frontend:80
+    depends_on:
+      - frontend
+    restart: unless-stopped
+    profiles: ["public"]
 
 volumes:
   postgres_data:
