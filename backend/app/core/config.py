@@ -34,7 +34,10 @@ class Settings(BaseSettings):
     GROQ_API_KEY: str = os.getenv("GROQ_API_KEY", "")
     GROQ_MODEL: str = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
     GROQ_FALLBACK_MODEL: str = "openai/gpt-oss-20b"
-    GROQ_WHISPER_MODEL: str = "whisper-large-v3-turbo"
+    # Background memory extraction. A separate, smaller model so it does not eat
+    # into the main model's per-minute limit on free Groq keys.
+    GROQ_MEMORY_MODEL: str = os.getenv("GROQ_MEMORY_MODEL", "openai/gpt-oss-20b")
+    GROQ_WHISPER_MODEL: str = os.getenv("GROQ_WHISPER_MODEL", "whisper-large-v3-turbo")
     GROQ_TTS_MODEL: str = "canopylabs/orpheus-v1-english"
     GROQ_TTS_VOICE: str = "hannah"
 

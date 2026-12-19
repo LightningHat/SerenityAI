@@ -83,7 +83,8 @@ async function send(path: string, options: RequestInit = {}): Promise<Response> 
     if (response.status === 401) {
       clearToken();
     }
-    if (response.status === 429) {
+    if (response.status === 429 && detail === 'Something went wrong. Please try again.') {
+      // nginx's own limit sends no JSON. The backend's 429 explains itself (e.g. Groq's limit).
       detail = 'Serenity is getting too many requests. Wait a moment and try again.';
     }
     throw new ApiError(detail, response.status);

@@ -2,8 +2,8 @@ import json
 import logging
 from datetime import datetime, timezone, timedelta
 from typing import List, Dict, Optional, Any, Tuple
-from groq import Groq
 from backend.app.core.config import settings
+from backend.app.services.groq_client import make_client
 
 logger = logging.getLogger(__name__)
 
@@ -63,30 +63,29 @@ If nothing meaningful is present, return:
 
 class MemoryService:
     def __init__(self):
-        self.client = None
-        if settings.GROQ_API_KEY:
-            try:
-                self.client = Groq(api_key=settings.GROQ_API_KEY)
-            except Exception as e:
-                logger.error(f"Error initializing Groq client for MemoryService: {e}")
+        self.client = make_client()
 
     def extract_memories_and_events(self, user_message: str) -> Dict[str, Any]:
         """Extracts structured memories and events from user text using LLM."""
         if not self.client or len(user_message.strip().split()) < 3:
             return {"memories": [], "events": []}
 
+        options = {"reasoning_effort": "low"} if "gpt-oss" in settings.GROQ_MEMORY_MODEL else {}
         try:
             completion = self.client.chat.completions.create(
-                model=settings.GROQ_MODEL,
+                # The smaller model has its own rate limit, so this background job does
+                # not use up the main model's budget and block the next spoken reply.
+                model=settings.GROQ_MEMORY_MODEL,
                 messages=[
                     {"role": "system", "content": EXTRACTION_SYSTEM_PROMPT},
                     {"role": "user", "content": f"User message: {user_message}"}
                 ],
                 response_format={"type": "json_object"},
                 temperature=0.1,
-                max_tokens=600
+                max_tokens=600,
+                **options,
             )
-            raw_json = completion.choices[0].message.content.strip()
+            raw_json = (completion.choices[0].message.content or "{}").strip()
             data = json.loads(raw_json)
             return {
                 "memories": data.get("memories", []),

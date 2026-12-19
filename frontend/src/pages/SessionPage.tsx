@@ -188,26 +188,56 @@ export function SessionPage({ mode, withCheckIn, onCheckInDone, onChangeMode }: 
     return null;
   };
 
-  /** Runs a request, explaining failures and letting the user carry on. */
+  /** Waits for wake(), or for `ms` to pass, whichever comes first. */
+  const waitForWakeOrTimeout = (ms: number) =>
+    new Promise<void>((resolve) => {
+      const timer = window.setTimeout(() => {
+        wakeRef.current = null;
+        resolve();
+      }, ms);
+      wakeRef.current = () => {
+        window.clearTimeout(timer);
+        wakeRef.current = null;
+        resolve();
+      };
+    });
+
+  /**
+   * Runs a request, explaining failures. A request that failed for a passing reason
+   * (rate limit, server or network trouble) is sent again with the same recording,
+   * so the user does not have to repeat themselves.
+   */
   const attempt = async <T,>(run: number, action: () => Promise<T>): Promise<T | null> => {
-    setStatus('thinking');
-    try {
-      const result = await action();
-      setNotice(null);
-      return result;
-    } catch (err) {
-      if (run !== runRef.current) {
-        return null;
-      }
-      setNotice(err instanceof Error ? err.message : 'Something went wrong.');
-      const unheard = err instanceof ApiError && (err.status === 422 || err.status === 400);
-      if (!unheard) {
+    for (let tries = 0; run === runRef.current; tries += 1) {
+      setStatus('thinking');
+      try {
+        const result = await action();
+        setNotice(null);
+        return result;
+      } catch (err) {
+        if (run !== runRef.current) {
+          return null;
+        }
+        setNotice(err instanceof Error ? err.message : 'Something went wrong.');
+        const code = err instanceof ApiError ? err.status : 0;
+        if (code === 422 || code === 400 || code === 413) {
+          // Nothing usable was heard: listen again.
+          return null;
+        }
         setStatus('paused');
-        await waitForWake();
+        if (code === 429 && tries < 3) {
+          // Rate limits pass on their own; retry automatically, or now if the user asks.
+          await waitForWakeOrTimeout(15_000 * (tries + 1));
+        } else {
+          await waitForWake();
+        }
+        if (run !== runRef.current) {
+          return null;
+        }
         setNotice(null);
       }
-      return null;
     }
+    return null;
   };
 
   const runCheckIn = async (current: Live, run: number) => {
@@ -385,6 +415,16 @@ export function SessionPage({ mode, withCheckIn, onCheckInDone, onChangeMode }: 
       );
     } catch {
       setNotice('Your camera isn’t available, so we’ll carry on with voice.');
+    }
+  };
+
+  const sendNow = () => {
+    if (liveRef.current?.recorder.finish()) {
+      setNotice(null);
+    } else {
+      setNotice(
+        'I didn’t hear anything yet. Speak, then press Send now. If this keeps happening, check that the right microphone is selected and not muted.',
+      );
     }
   };
 
@@ -619,7 +659,7 @@ export function SessionPage({ mode, withCheckIn, onCheckInDone, onChangeMode }: 
               Stop speaking
             </button>
           ) : (
-            <button type="button" className="btn btn-ghost" disabled={status !== 'listening'} onClick={() => live.recorder.finish()}>
+            <button type="button" className="btn btn-ghost" disabled={status !== 'listening'} onClick={sendNow}>
               <Send size={14} /> Send now
             </button>
           )}

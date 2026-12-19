@@ -148,6 +148,8 @@ Open http://localhost:5173.
 | "Port is already allocated" | Close the program using port 3000, 8000 or 5432 |
 | Backend cannot log in to the database | The password changed after the first start. Restore the old one, or run `docker compose down -v` to delete the data and start fresh |
 | Replies are short and generic | `GROQ_API_KEY` is missing or wrong. Fix `.env`, then run `docker compose up -d` |
+| Replies stop after the first few turns | A new free Groq key has low per-minute and per-day limits. The session now shows Groq's exact message (rate limit, rejected key) and retries rate-limited turns by itself. `docker compose logs backend` shows the same reason |
+| Serenity doesn't reply after I pause, or "Send now" says it heard nothing | Check that the browser is using the right microphone (the camera icon in the address bar) and that it isn't muted in the system settings |
 | The voice sounds robotic | The Orpheus terms are not accepted, or Groq's daily speech limit is used up. The free plan's limit is small |
 | No camera or microphone | Use `http://localhost:3000`, not an IP address. Browsers need `localhost` or HTTPS. Then check the site's permissions |
 | The app looks out of date | Press `Ctrl+Shift+R` |
