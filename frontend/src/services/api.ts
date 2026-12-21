@@ -18,7 +18,10 @@ const TOKEN_KEY = 'serenity_token';
 function resolveApiBase(): string {
   const configured = import.meta.env.VITE_API_URL as string | undefined;
   if (configured) {
-    return `${configured.replace(/\/$/, '')}/api`;
+    // Render's blueprint passes a bare host name ("serenity-backend.onrender.com").
+    // Without a scheme the browser would treat it as a path on the frontend's own site.
+    const base = /^https?:\/\//.test(configured) ? configured : `https://${configured}`;
+    return `${base.replace(/\/$/, '')}/api`;
   }
   // In local dev, Vite serves the UI without an API proxy; point at FastAPI directly.
   // In the Docker/nginx build, requests stay same-origin and nginx proxies /api.
@@ -83,7 +86,8 @@ async function send(path: string, options: RequestInit = {}): Promise<Response> 
     if (response.status === 401) {
       clearToken();
     }
-    if (response.status === 429) {
+    if (response.status === 429 && detail === 'Something went wrong. Please try again.') {
+      // nginx's own limit sends no JSON. The backend's 429 explains itself (e.g. Groq's limit).
       detail = 'Serenity is getting too many requests. Wait a moment and try again.';
     }
     throw new ApiError(detail, response.status);

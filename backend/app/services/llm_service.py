@@ -1,8 +1,8 @@
 import json
 import logging
 from typing import List, Dict, Optional, Tuple
-from groq import Groq
 from backend.app.core.config import settings
+from backend.app.services.groq_client import make_client
 from backend.app.services.safety_service import safety_service
 
 logger = logging.getLogger(__name__)
@@ -19,12 +19,7 @@ Your core traits:
 
 class LLMService:
     def __init__(self):
-        self.client = None
-        if settings.GROQ_API_KEY:
-            try:
-                self.client = Groq(api_key=settings.GROQ_API_KEY)
-            except Exception as e:
-                logger.error(f"Error initializing Groq client: {e}")
+        self.client = make_client()
 
     def generate_reply(
         self,
@@ -101,7 +96,9 @@ class LLMService:
                     return text
                 logger.warning(f"Model {model} returned an empty reply.")
             except Exception as e:
-                logger.warning(f"Model {model} failed: {e}")
+                # Logged as an error: when both models fail the user only sees a canned
+                # reply, and this line is the only place the real reason shows up.
+                logger.error(f"Model {model} failed: {e}")
         return None
 
     def react(
